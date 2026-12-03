@@ -270,7 +270,8 @@
             </div>
             <div class="flex items-center gap-1.5">
               <span class="text-[10px] font-semibold" style="color: var(--text-muted);">模擬速度</span>
-              <input id="simSpeedSlider" type="range" min="15" max="65" value="42" class="w-20 sm:w-28 cursor-pointer" />
+              <input id="simSpeedSlider" type="range" min="0" max="1000" value="390" class="w-24 sm:w-32 cursor-pointer" />
+              <span id="simSpeedReadout" class="mono-num text-xs font-bold text-amber-400 w-14 text-right">42 km/h</span>
             </div>
           </div>
 
@@ -472,10 +473,14 @@
                 <button id="btnDeleteRoute" class="px-2 py-1 rounded bg-rose-600/20 text-rose-400 border border-rose-500/40 text-xs font-bold">ルート削除</button>
               </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
                 <label class="block text-[11px] font-semibold mb-1" style="color: var(--text-secondary);">ルート名</label>
                 <input id="editRouteName" type="text" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2.5 py-1.5 text-xs font-semibold" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold mb-1" style="color: var(--text-secondary);">ルート最高速度 (km/h)</label>
+                <input id="editRouteMaxSpeed" type="number" min="1" max="120" value="80" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2.5 py-1.5 text-xs font-semibold mono-num" />
               </div>
               <div class="flex items-end gap-2">
                 <label class="flex items-center gap-2 text-xs font-semibold cursor-pointer py-1.5">
@@ -595,6 +600,17 @@
                 </button>
               </div>
               <div class="col-span-2">
+                <label class="block text-[11px] font-semibold mb-1" style="color: var(--text-secondary);">区間最高速度 (km/h・空ならルート基準)</label>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <input id="sigMaxSpeed" type="number" min="1" max="120" placeholder="ルート基準" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-28 rounded px-2.5 py-1.5 text-xs mono-num" />
+                  <button type="button" data-quick-spd="60" style="border: 1px solid var(--border-color);" class="px-2 py-1 rounded text-[11px] font-bold hover:opacity-80">60</button>
+                  <button type="button" data-quick-spd="80" style="border: 1px solid var(--border-color);" class="px-2 py-1 rounded text-[11px] font-bold hover:opacity-80">80</button>
+                  <button type="button" data-quick-spd="100" style="border: 1px solid var(--border-color);" class="px-2 py-1 rounded text-[11px] font-bold hover:opacity-80">100</button>
+                  <button type="button" data-quick-spd="120" style="border: 1px solid var(--border-color);" class="px-2 py-1 rounded text-[11px] font-bold hover:opacity-80">120</button>
+                  <button type="button" data-quick-spd="" style="border: 1px solid var(--border-color); color: var(--text-muted);" class="px-2 py-1 rounded text-[11px] font-semibold">解除</button>
+                </div>
+              </div>
+              <div class="col-span-2">
                 <label class="block text-[11px] font-semibold mb-1" style="color: var(--text-secondary);">コ・ドライバーメモ</label>
                 <input id="sigMemo" type="text" placeholder="例: 右折車線注意・歩車分離式" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2.5 py-1.5 text-xs" />
               </div>
@@ -633,7 +649,7 @@
               </div>
               <div>
                 <label class="block text-[11px] font-semibold mb-1" style="color: var(--text-secondary);">基準速度 (km/h)</label>
-                <input id="paramBaseSpeed" type="number" min="25" max="60" step="1" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1.5 text-xs mono-num" />
+                <input id="paramBaseSpeed" type="number" min="20" max="120" step="1" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1.5 text-xs mono-num" />
               </div>
             </div>
             <p class="text-[11px]" style="color: var(--text-muted);">
@@ -976,8 +992,30 @@
         return { hasBasis: true, curPhase, remSec, greenSec, amberSec, redSec, effCycle };
       }
 
+      function getEffectiveMaxSpeed(route, signal) {
+        const sigMax = signal && signal.maxSpeedKmh ? Number(signal.maxSpeedKmh) : 0;
+        const rtMax = route && route.maxSpeedKmh ? Number(route.maxSpeedKmh) : 80;
+        const raw = sigMax > 0 ? sigMax : rtMax;
+        return Math.min(120, Math.max(1, Math.round(raw)));
+      }
+
+      function sliderToKmh(val) {
+        const v = Math.max(0, Math.min(1000, Number(val) || 0));
+        if (v <= 225) return Math.round((v / 225) * 30);
+        if (v <= 775) return Math.round(30 + ((v - 225) / 550) * 40);
+        return Math.round(70 + ((v - 775) / 225) * 50);
+      }
+
+      function kmhToSlider(kmh) {
+        const s = Math.max(0, Math.min(120, Number(kmh) || 0));
+        if (s <= 30) return Math.round((s / 30) * 225);
+        if (s <= 70) return Math.round(225 + ((s - 30) / 40) * 550);
+        return Math.round(775 + ((s - 70) / 50) * 225);
+      }
+
       function computeRecommendedSpeed(signal, remDistM = null) {
         const route = getActiveRoute();
+        const effMax = getEffectiveMaxSpeed(route, signal);
         const rp = (route && route.params) ? route.params : state.settings;
         const baseV = (signal.recMin && signal.recMax) ? Math.round((signal.recMin + signal.recMax) / 2) : (Number(rp.baseSpeedKmh || state.settings.baseSpeedKmh) || 42);
         const cycle = Number(rp.cycleSec || state.settings.cycleSec) || 110;
@@ -1020,9 +1058,9 @@
           source = '赤回避補正';
         }
 
-        target = Math.max(22, Math.min(60, target));
-        const minV = (signal.recMin && allSigLogs.length === 0) ? signal.recMin : Math.max(20, target - Math.floor(halfBand / 2) - 1);
-        const maxV = (signal.recMax && allSigLogs.length === 0) ? signal.recMax : Math.min(62, target + Math.ceil(halfBand / 2) + 1);
+        target = Math.max(20, Math.min(effMax, target));
+        const minV = (signal.recMin && allSigLogs.length === 0) ? Math.min(effMax, signal.recMin) : Math.max(20, target - Math.floor(halfBand / 2) - 1);
+        const maxV = (signal.recMax && allSigLogs.length === 0) ? Math.min(effMax, signal.recMax) : Math.min(effMax, target + Math.ceil(halfBand / 2) + 1);
 
         const greenCount = allSigLogs.filter(l => l.status === 'green').length;
         const greenRate = allSigLogs.length > 0 ? Math.round((greenCount / allSigLogs.length) * 100) : null;
@@ -1031,8 +1069,8 @@
         if (remDistM !== null && remDistM > 8) {
           const ph = getSignalPhaseInfo(signal);
           if (ph.hasBasis) {
-            const minLimit = 25;
-            const maxLimit = 60;
+            const minLimit = Math.min(25, effMax);
+            const maxLimit = effMax;
             const windows = [];
             if (ph.curPhase === 'green') {
               windows.push({ start: 0, end: ph.remSec });
@@ -1604,6 +1642,8 @@
 
         document.getElementById('btnSimPlay').textContent = simRunning ? '❚❚ 一時停止' : '▶ 仮想走行';
         document.getElementById('btnSimRate').textContent = `${simRate}x`;
+        const simRd = document.getElementById('simSpeedReadout');
+        if (simRd) simRd.textContent = `${Math.round(currentSpeedKmh)} km/h`;
 
         // Pace Note List (current + next 3)
         const listEl = document.getElementById('paceNoteList');
@@ -1872,6 +1912,7 @@
         const route = getActiveRoute();
         if (!route) return;
         document.getElementById('editRouteName').value = route.name;
+        document.getElementById('editRouteMaxSpeed').value = Math.min(120, Math.max(1, Number(route.maxSpeedKmh) || 80));
         document.getElementById('chkAutoAdvance').checked = !!state.settings.autoAdvance;
         document.getElementById('inputGpsRadius').value = state.settings.gpsRadiusM || 35;
 
@@ -1882,7 +1923,7 @@
               <div class="flex items-center gap-1.5">
                 <span class="mono-num text-xs font-bold text-cyan-400">#${idx + 1}</span>
                 <span class="text-xs font-bold truncate">${escapeHtml(sig.name)}</span>
-                <span class="mono-num text-[11px]" style="color: var(--text-muted);">(${sig.distFromPrevM}m)</span>
+                <span class="mono-num text-[11px]" style="color: var(--text-muted);">(${sig.distFromPrevM}m · 上限${getEffectiveMaxSpeed(route, sig)}km/h)</span>
               </div>
               <div class="text-[10px] mono-num" style="color: var(--text-muted);">${sig.lat.toFixed(5)}, ${sig.lng.toFixed(5)} · ${escapeHtml(sig.memo || '')}</div>
             </div>
@@ -1922,6 +1963,7 @@
               document.getElementById('sigDist').value = s.distFromPrevM;
               document.getElementById('sigLat').value = s.lat;
               document.getElementById('sigLng').value = s.lng;
+              document.getElementById('sigMaxSpeed').value = s.maxSpeedKmh ? s.maxSpeedKmh : '';
               document.getElementById('sigMemo').value = s.memo || '';
             } else if (act === 'del') {
               if (route.signals.length <= 2) {
@@ -2346,7 +2388,9 @@
           renderDriveView();
         });
         document.getElementById('simSpeedSlider').addEventListener('input', e => {
-          currentSpeedKmh = Number(e.target.value);
+          currentSpeedKmh = sliderToKmh(e.target.value);
+          const simRd = document.getElementById('simSpeedReadout');
+          if (simRd) simRd.textContent = `${currentSpeedKmh} km/h`;
           renderDriveView();
         });
 
@@ -2430,6 +2474,22 @@
           }
         });
 
+        document.getElementById('editRouteMaxSpeed').addEventListener('change', e => {
+          const r = getActiveRoute();
+          if (r) {
+            r.maxSpeedKmh = Math.min(120, Math.max(1, Math.round(Number(e.target.value) || 80)));
+            e.target.value = r.maxSpeedKmh;
+            saveState();
+            renderAll();
+          }
+        });
+
+        document.querySelectorAll('[data-quick-spd]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.getElementById('sigMaxSpeed').value = btn.getAttribute('data-quick-spd');
+          });
+        });
+
         document.getElementById('chkAutoAdvance').addEventListener('change', e => {
           state.settings.autoAdvance = e.target.checked;
           saveState();
@@ -2501,6 +2561,7 @@
           document.getElementById('sigDist').value = '250';
           document.getElementById('sigLat').value = '';
           document.getElementById('sigLng').value = '';
+          document.getElementById('sigMaxSpeed').value = '';
           document.getElementById('sigMemo').value = '';
         });
 
@@ -2548,6 +2609,8 @@
           const dist = Math.max(0, Number(document.getElementById('sigDist').value) || 0);
           const lat = parseFloat(document.getElementById('sigLat').value);
           const lng = parseFloat(document.getElementById('sigLng').value);
+          const rawMaxSpd = document.getElementById('sigMaxSpeed').value.trim();
+          const sigMaxSpd = rawMaxSpd ? Math.min(120, Math.max(1, Math.round(Number(rawMaxSpd)))) : null;
           const memo = document.getElementById('sigMemo').value.trim();
 
           if (!name || isNaN(lat) || isNaN(lng)) {
@@ -2562,6 +2625,7 @@
               s.distFromPrevM = dist;
               s.lat = lat;
               s.lng = lng;
+              s.maxSpeedKmh = sigMaxSpd;
               s.memo = memo;
             }
           } else {
@@ -2571,6 +2635,7 @@
               distFromPrevM: dist,
               lat,
               lng,
+              maxSpeedKmh: sigMaxSpd,
               memo
             });
           }
@@ -2681,6 +2746,7 @@
           const newRoute = {
             id: 'route_' + ts,
             name: `${r.name}（コピー）`,
+            maxSpeedKmh: r.maxSpeedKmh || 80,
             params: r.params ? { ...r.params } : {
               cycleSec: state.settings.cycleSec,
               greenRatioPct: state.settings.greenRatioPct,
@@ -2717,6 +2783,7 @@
               distFromPrevM: distM,
               lat: srcSig.lat,
               lng: srcSig.lng,
+              maxSpeedKmh: srcSig.maxSpeedKmh || null,
               memo: srcSig.memo || ''
             });
           }
@@ -2724,6 +2791,7 @@
           const newRoute = {
             id: 'route_' + ts,
             name: `${baseName}（復路）`,
+            maxSpeedKmh: r.maxSpeedKmh || 80,
             params: r.params ? { ...r.params } : {
               cycleSec: state.settings.cycleSec,
               greenRatioPct: state.settings.greenRatioPct,
@@ -2796,6 +2864,7 @@
                   const newR = {
                     id: 'route_' + ts,
                     name: impRoute.name,
+                    maxSpeedKmh: impRoute.maxSpeedKmh || 80,
                     demoEpochMs: Date.now(),
                     params: impRoute.params ? { ...impRoute.params } : undefined,
                     trackPoints: Array.isArray(impRoute.trackPoints) ? impRoute.trackPoints : undefined,
