@@ -166,6 +166,19 @@
     input[type="range"] {
       accent-color: var(--accent-cyan);
     }
+
+    @media (orientation: landscape) {
+      #paceNoteCard {
+        display: none !important;
+      }
+      .gauge-text-row {
+        display: none !important;
+      }
+      #sidebarSpeedometer {
+        padding: 6px 10px !important;
+        min-height: 48px !important;
+      }
+    }
   </style>
 </head>
 <body class="night-mode">
@@ -185,8 +198,14 @@
         <span id="splitAutoBadge" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40 font-semibold shrink-0">分割単体</span>
       </div>
 
-      <!-- Mode Switcher & Cockpit Toggles -->
-      <div class="flex items-center gap-1.5 shrink-0">
+      <!-- Mode Switcher & Global Cockpit Toggles -->
+      <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+        <div class="flex items-center gap-1 text-[10px] font-bold">
+          <button id="btnToggleGps" style="border: 1px solid var(--border-color); background-color: var(--bg-panel);" class="px-1.5 py-1 rounded">GPS: OFF</button>
+          <button id="btnToggleVoice" style="border: 1px solid var(--border-color); background-color: var(--bg-panel);" class="px-1.5 py-1 rounded">音声: ON</button>
+          <button id="btnToggleWakeLock" style="border: 1px solid var(--border-color); background-color: var(--bg-panel);" class="px-1.5 py-1 rounded">常時点灯: OFF</button>
+        </div>
+
         <div style="background-color: var(--bg-panel); border: 1px solid var(--border-color);" class="flex rounded-md p-0.5 text-xs font-bold">
           <button id="tabDrive" class="px-2 py-1 rounded transition-colors">走行</button>
           <button id="tabLogging" class="px-2 py-1 rounded transition-colors">実走</button>
@@ -232,16 +251,6 @@
       <section class="right-pane">
         <!-- ==================== VIEW 1: DRIVE MODE ==================== -->
         <div id="viewDrive" class="flex flex-col h-full min-h-0 p-2.5 gap-2 overflow-hidden">
-          <!-- Cockpit Utility Bar (Compact) -->
-          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-lg px-2.5 py-1 flex items-center justify-between gap-2 shrink-0">
-            <span class="text-[11px] font-bold tracking-wider uppercase" style="color: var(--text-muted);">COCKPIT</span>
-            <div class="flex items-center gap-1.5 text-[11px] font-semibold">
-              <button id="btnToggleGps" style="border: 1px solid var(--border-color);" class="px-2 py-0.5 rounded">GPS: OFF</button>
-              <button id="btnToggleVoice" style="border: 1px solid var(--border-color);" class="px-2 py-0.5 rounded">音声: ON</button>
-              <button id="btnToggleWakeLock" style="border: 1px solid var(--border-color);" class="px-2 py-0.5 rounded">常時点灯: OFF</button>
-            </div>
-          </div>
-
           <!-- Hidden Debug Simulator Strip (Visible only when Debug Mode is ON) -->
           <div id="simControlStrip" style="background-color: var(--bg-card); border: 1px solid rgba(168,85,247,0.45);" class="hidden rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-1.5">
@@ -316,11 +325,37 @@
             </div>
           </div>
 
-          <!-- Middle Pace Note List (Koma-zu style) -->
-          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-2 flex-1 min-h-0 flex flex-col overflow-hidden">
+          <!-- Graphic-First Dynamic Target Speedometer -->
+          <div id="sidebarSpeedometer" style="background-color: var(--bg-card); border: 1.5px solid var(--border-color); min-height: 48px;" class="rounded-xl p-2.5 flex-1 flex flex-col justify-center gap-1.5 transition-all duration-200">
+            <div class="gauge-text-row flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold tracking-wider uppercase" style="color: var(--text-secondary);">ターゲットスピードゲージ</span>
+              <span id="gaugeRangeLabel" class="mono-num text-xs font-black text-cyan-400">推奨 39-46 km/h</span>
+            </div>
+
+            <!-- Graphic Track (Dynamic Zoom Scale centered on Target Zone) -->
+            <div id="gaugeTrack" class="relative w-full shrink-0 rounded-lg overflow-hidden flex items-center" style="height: 34px; min-height: 34px; background-color: var(--bg-panel); border: 1px solid var(--border-color);">
+              <!-- Target Zone Band -->
+              <div id="gaugeTargetZone" class="absolute top-0 bottom-0 flex items-center justify-between px-1.5 transition-all duration-200" style="left: 35%; width: 30%; background: rgba(16, 185, 129, 0.25); border-left: 2px solid #22d3ee; border-right: 2px solid #22d3ee;">
+                <span id="gaugeZoneMinLabel" class="mono-num text-[10px] font-black text-cyan-200 leading-none">39</span>
+                <span id="gaugeZoneMaxLabel" class="mono-num text-[10px] font-black text-cyan-200 leading-none">46</span>
+              </div>
+              <!-- Current Speed Needle (Thick Line + Top/Bottom Triangle Markers) -->
+              <div id="gaugeNeedle" class="absolute top-0 bottom-0 w-1 transition-all duration-150 pointer-events-none" style="left: 50%; transform: translateX(-50%); background-color: #34d399; box-shadow: 0 0 10px #34d399;">
+                <div id="gaugeNeedleTop" style="position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid #34d399;"></div>
+                <div id="gaugeNeedleBot" style="position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:7px solid #34d399;"></div>
+              </div>
+            </div>
+
+            <div class="gauge-text-row flex items-center justify-between text-xs">
+              <span id="gaugeDeltaBadge" class="font-bold text-emerald-400">● ターゲットゾーン内</span>
+              <span id="routeProgressLabel" class="text-[11px] font-semibold mono-num" style="color: var(--text-muted);">残り 5 信号</span>
+            </div>
+          </div>
+
+          <!-- Middle Pace Note List (Hidden in Landscape, visible in Portrait/Split) -->
+          <div id="paceNoteCard" style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-2 flex-1 min-h-0 flex flex-col overflow-hidden">
             <div class="flex items-center justify-between px-1 pb-1.5 shrink-0">
               <span class="text-[11px] font-bold tracking-wider uppercase" style="color: var(--text-secondary);">ペースノート（現在＋先読み）</span>
-              <span id="routeProgressLabel" class="text-[11px] font-semibold mono-num" style="color: var(--text-muted);">残り 5 信号</span>
             </div>
             <div id="paceNoteList" class="flex-1 overflow-y-auto scroll-thin space-y-1.5 pr-0.5">
               <!-- Dynamically rendered -->
@@ -329,31 +364,20 @@
 
           <!-- Bottom Thumb-Friendly Action Area -->
           <div class="shrink-0 flex flex-col gap-1.5">
-            <!-- Estimated Signal Phase & Countdown Bar -->
-            <div id="signalPhaseBar" style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-lg px-2.5 py-1 flex flex-col gap-1">
-              <div class="flex items-center justify-between gap-2 text-[11px]">
-                <span id="phaseStatusText" class="font-bold truncate" style="color: var(--text-secondary);">想定現示: 推定なし（基準未設定）</span>
-                <button id="btnResetPhaseAnchor" style="border: 1px solid var(--border-color); color: var(--text-muted);" class="hidden px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0">同期解除</button>
-              </div>
-              <div id="phaseProgressWrap" class="hidden w-full h-1 rounded-full bg-slate-700/50 overflow-hidden">
-                <div id="phaseProgressBar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 100%;"></div>
-              </div>
-            </div>
-
             <div class="grid grid-cols-3 gap-2">
-              <button id="btnLogGreen" class="btn-signal relative rounded-xl py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-base sm:text-lg shadow-lg border-b-4 border-emerald-800 flex flex-col items-center justify-center leading-tight transition-all">
-                <span>青</span>
-                <span class="text-[10px] font-semibold opacity-90">PASS</span>
+              <button id="btnLogGreen" class="btn-signal relative rounded-xl py-3 sm:py-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-lg border-b-4 border-emerald-800 flex flex-col items-center justify-center leading-tight transition-all">
+                <span id="timerPhaseGreen" class="mono-num text-xl sm:text-2xl font-black leading-none">--</span>
+                <span class="text-[10px] font-semibold opacity-90 mt-0.5">PASS</span>
                 <span id="badgePhaseGreen" class="hidden absolute top-1 right-1.5 text-[9px] px-1 rounded bg-white text-emerald-800 font-black">想定</span>
               </button>
-              <button id="btnLogAmber" class="btn-signal relative rounded-xl py-2.5 sm:py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base sm:text-lg shadow-lg border-b-4 border-amber-700 flex flex-col items-center justify-center leading-tight transition-all">
-                <span>黄</span>
-                <span class="text-[10px] font-bold opacity-85">CAUTION</span>
+              <button id="btnLogAmber" class="btn-signal relative rounded-xl py-3 sm:py-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow-lg border-b-4 border-amber-700 flex flex-col items-center justify-center leading-tight transition-all">
+                <span id="timerPhaseAmber" class="mono-num text-xl sm:text-2xl font-black leading-none">--</span>
+                <span class="text-[10px] font-bold opacity-85 mt-0.5">CAUTION</span>
                 <span id="badgePhaseAmber" class="hidden absolute top-1 right-1.5 text-[9px] px-1 rounded bg-slate-900 text-amber-300 font-black">想定</span>
               </button>
-              <button id="btnLogRed" class="btn-signal relative rounded-xl py-2.5 sm:py-3 bg-rose-600 hover:bg-rose-500 text-white font-black text-base sm:text-lg shadow-lg border-b-4 border-rose-800 flex flex-col items-center justify-center leading-tight transition-all">
-                <span>赤</span>
-                <span class="text-[10px] font-semibold opacity-90">STOP</span>
+              <button id="btnLogRed" class="btn-signal relative rounded-xl py-3 sm:py-3.5 bg-rose-600 hover:bg-rose-500 text-white font-black shadow-lg border-b-4 border-rose-800 flex flex-col items-center justify-center leading-tight transition-all">
+                <span id="timerPhaseRed" class="mono-num text-xl sm:text-2xl font-black leading-none">--</span>
+                <span class="text-[10px] font-semibold opacity-90 mt-0.5">STOP</span>
                 <span id="badgePhaseRed" class="hidden absolute top-1 right-1.5 text-[9px] px-1 rounded bg-white text-rose-800 font-black">想定</span>
               </button>
             </div>
@@ -370,84 +394,63 @@
         </div>
 
 
-        <!-- ==================== VIEW 1.5: DEDICATED REAL-DRIVE LOGGING & TRACK EDITOR ==================== -->
-        <div id="viewLogging" class="hidden flex-col h-full min-h-0 p-2.5 gap-2 overflow-y-auto scroll-thin">
-          <!-- Large In-Car Logging Controls -->
-          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 space-y-2.5 shrink-0">
+        <!-- ==================== VIEW 1.5: GPS LOGGER MODE ==================== -->
+        <div id="viewLogging" class="hidden flex-col h-full min-h-0 p-2.5 gap-2 overflow-hidden justify-between">
+          <!-- Top GPS Logger Instrument Cluster (Aligned with Drive Mode) -->
+          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-2.5 shrink-0 shadow-sm space-y-2">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <h2 class="text-sm font-bold">実走ルート設定・GPSロギング</h2>
+                <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-400/40 text-[11px] font-black">LOGGER</span>
+                <h2 class="text-sm sm:text-base font-bold">GPSロガーモード</h2>
                 <span id="gpsLogStatusBadge" class="text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-bold">待機中</span>
               </div>
               <span id="gpsLogStatsText" class="text-xs mono-num font-bold" style="color: var(--accent-cyan);">0点 / マーク0 / 0m</span>
             </div>
 
+            <!-- 3-Column Grid Matching Drive Mode (Master Control | Signal Mark | Current Speed) -->
             <div class="grid grid-cols-3 gap-2">
-              <button id="btnGpsLogStart" class="py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-black shadow">● ロギング開始</button>
-              <button id="btnGpsLogPause" disabled style="border: 1px solid var(--border-color); color: var(--text-primary);" class="py-2.5 rounded-lg text-xs sm:text-sm font-bold disabled:opacity-40">❚❚ 一時停止</button>
-              <button id="btnGpsLogFinish" disabled class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 text-xs sm:text-sm font-black shadow disabled:opacity-40">■ 終了・ルート生成</button>
-            </div>
+              <!-- Col 1: Start / Pause / Resume + Long-Press Finish -->
+              <button id="btnGpsLogMaster" class="btn-signal rounded-lg p-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black flex flex-col items-center justify-center min-h-[74px] shadow border-b-4 border-emerald-800 select-none">
+                <span id="gpsLogMasterLabel" class="text-base sm:text-lg leading-tight">開始</span>
+                <span id="gpsLogMasterSub" class="text-[9px] font-semibold opacity-85 mt-0.5">タップで記録</span>
+              </button>
 
-            <button id="btnGpsLogMark" disabled class="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm sm:text-base shadow-lg border-b-4 border-amber-700 disabled:opacity-40">
-              📍 現在位置を信号ポイントとしてマーク
-            </button>
+              <!-- Col 2: Signal Mark Button -->
+              <button id="btnGpsLogMark" disabled class="btn-signal rounded-lg p-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black flex flex-col items-center justify-center min-h-[74px] shadow border-b-4 border-amber-700 disabled:opacity-40 select-none">
+                <span class="text-base sm:text-lg leading-tight">信号マーク</span>
+                <span class="text-[9px] font-bold opacity-80 mt-0.5">📍 現在地</span>
+              </button>
 
-            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t" style="border-color: var(--border-color);">
-              <button id="btnLoadRouteTrack" style="border: 1px solid var(--border-color); color: var(--accent-cyan);" class="px-2.5 py-1 rounded text-[11px] font-bold">現ルートの軌跡を編集読込</button>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btnExportGpsLogJson" style="border: 1px solid var(--border-color); color: var(--text-primary);" class="px-2 py-1 rounded text-[11px] font-bold">JSON出力</button>
-                <button id="btnExportGpsLogGpx" style="border: 1px solid var(--border-color); color: var(--text-primary);" class="px-2 py-1 rounded text-[11px] font-bold">GPX出力</button>
-                <label style="border: 1px solid var(--border-color); color: var(--accent-cyan);" class="px-2 py-1 rounded text-[11px] font-bold cursor-pointer">
-                  読込(JSON/GPX)
-                  <input id="inputImportGpsLog" type="file" accept=".json,.gpx,application/json,application/gpx+xml,text/xml" class="hidden" />
-                </label>
+              <!-- Col 3: Current Speed Readout -->
+              <div style="background-color: var(--bg-panel); border: 1px solid var(--border-color);" class="rounded-lg p-2 flex flex-col justify-between min-h-[74px]">
+                <span class="text-[10px] font-bold uppercase tracking-wider" style="color: var(--text-muted);">現在車速</span>
+                <div class="flex items-baseline gap-1">
+                  <span id="loggerCurSpeed" class="mono-num text-2xl sm:text-3xl font-black leading-none" style="color: var(--accent-amber);">42</span>
+                  <span class="text-xs font-bold" style="color: var(--text-secondary);">km/h</span>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- Selected Track Point Editor -->
-          <div id="trackPointEditorCard" style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 space-y-2 shrink-0">
+          <!-- Forward Signal Event Recording (青・黄・赤) -->
+          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 flex-1 min-h-0 flex flex-col justify-center gap-2">
             <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <h3 class="text-xs font-bold">ポイント個別編集（飛び点削除・補完・信号化）</h3>
-                <span id="ptEditBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 font-bold">未選択</span>
-              </div>
-              <button id="btnPtToggleSignal" disabled class="px-2 py-1 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40 text-[11px] font-bold disabled:opacity-40">信号切替</button>
+              <span class="text-xs font-bold" style="color: var(--text-secondary);">前方信号記録</span>
+              <span id="logSignalEventsSummary" class="text-[11px] mono-num font-semibold" style="color: var(--text-muted);">0件</span>
             </div>
-
             <div class="grid grid-cols-3 gap-2">
-              <div class="col-span-3 sm:col-span-1">
-                <label class="block text-[10px]" style="color: var(--text-muted);">信号名（信号点のみ）</label>
-                <input id="ptEditName" type="text" placeholder="信号名" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1 text-xs" />
-              </div>
-              <div>
-                <label class="block text-[10px]" style="color: var(--text-muted);">緯度 (Lat)</label>
-                <input id="ptEditLat" type="number" step="0.000001" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1 text-xs mono-num" />
-              </div>
-              <div>
-                <label class="block text-[10px]" style="color: var(--text-muted);">経度 (Lng)</label>
-                <input id="ptEditLng" type="number" step="0.000001" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1 text-xs mono-num" />
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-              <div class="flex flex-wrap gap-1.5">
-                <button id="btnPtPickMap" disabled style="border: 1px solid var(--border-color); color: var(--accent-amber);" class="px-2 py-1 rounded text-[11px] font-bold disabled:opacity-40">地図タップ修正</button>
-                <button id="btnPtInterpolate" disabled style="border: 1px solid var(--border-color); color: var(--accent-cyan);" class="px-2 py-1 rounded text-[11px] font-bold disabled:opacity-40">+ 中間補完点</button>
-                <button id="btnPtDelete" disabled class="px-2 py-1 rounded bg-rose-600/20 text-rose-400 border border-rose-500/40 text-[11px] font-bold disabled:opacity-40">削除</button>
-              </div>
-              <button id="btnPtApply" disabled class="px-3 py-1 rounded bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-40">適用・距離再計算</button>
-            </div>
-          </div>
-
-          <!-- Track Point Sequence List -->
-          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 space-y-1.5 flex-1 min-h-[160px] flex flex-col">
-            <div class="flex items-center justify-between shrink-0">
-              <h3 class="text-xs font-bold">記録軌跡ポイント一覧（タップで選択）</h3>
-              <span id="trackListCount" class="text-[11px] mono-num" style="color: var(--text-muted);">0点</span>
-            </div>
-            <div id="trackPointList" class="flex-1 overflow-y-auto scroll-thin space-y-1 pr-0.5">
-              <!-- Dynamically rendered -->
+              <button id="btnLogPageGreen" class="btn-signal rounded-xl py-4 sm:py-5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-base sm:text-lg shadow-lg border-b-4 border-emerald-800 flex flex-col items-center justify-center leading-tight">
+                <span>青</span>
+                <span class="text-[10px] font-semibold opacity-90">GREEN</span>
+              </button>
+              <button id="btnLogPageAmber" class="btn-signal rounded-xl py-4 sm:py-5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base sm:text-lg shadow-lg border-b-4 border-amber-700 flex flex-col items-center justify-center leading-tight">
+                <span>黄</span>
+                <span class="text-[10px] font-bold opacity-85">AMBER</span>
+              </button>
+              <button id="btnLogPageRed" class="btn-signal rounded-xl py-4 sm:py-5 bg-rose-600 hover:bg-rose-500 text-white font-black text-base sm:text-lg shadow-lg border-b-4 border-rose-800 flex flex-col items-center justify-center leading-tight">
+                <span>赤</span>
+                <span class="text-[10px] font-semibold opacity-90">RED</span>
+              </button>
             </div>
           </div>
         </div>
@@ -491,13 +494,65 @@
             </div>
           </div>
 
-          <!-- Shortcut to Dedicated Real-Drive Logging Page -->
-          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 flex items-center justify-between gap-2 shrink-0">
-            <div>
-              <h2 class="text-sm font-bold">実走GPSロギング・軌跡ポイント編集</h2>
-              <p class="text-[11px]" style="color: var(--text-muted);">専用画面で走行軌跡の記録や飛び点修正・区間補完を行えます。</p>
+          <!-- Track Point Editor (Moved to Edit Tab) -->
+          <div id="trackPointEditorCard" style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 space-y-2 shrink-0">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-bold">軌跡・ポイント個別編集（飛び点削除・補完・信号化）</h2>
+                <span id="ptEditBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 font-bold">未選択</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="btnLoadRouteTrack" style="border: 1px solid var(--border-color); color: var(--accent-cyan);" class="px-2 py-1 rounded text-[11px] font-bold">現ルートの軌跡を編集読込</button>
+                <button id="btnGoToLogging" class="px-2 py-1 rounded bg-amber-500 text-slate-950 text-[11px] font-black">実走ページへ ▶</button>
+              </div>
             </div>
-            <button id="btnGoToLogging" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-black shrink-0">実走ページへ ▶</button>
+
+            <div class="grid grid-cols-3 gap-2">
+              <div class="col-span-3 sm:col-span-1">
+                <label class="block text-[10px]" style="color: var(--text-muted);">信号名（信号点のみ）</label>
+                <input id="ptEditName" type="text" placeholder="信号名" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1 text-xs" />
+              </div>
+              <div>
+                <label class="block text-[10px]" style="color: var(--text-muted);">緯度 (Lat)</label>
+                <input id="ptEditLat" type="number" step="0.000001" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1 text-xs mono-num" />
+              </div>
+              <div>
+                <label class="block text-[10px]" style="color: var(--text-muted);">経度 (Lng)</label>
+                <input id="ptEditLng" type="number" step="0.000001" style="background-color: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-primary);" class="w-full rounded px-2 py-1 text-xs mono-num" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+              <div class="flex flex-wrap gap-1.5">
+                <button id="btnPtToggleSignal" disabled class="px-2 py-1 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40 text-[11px] font-bold disabled:opacity-40">信号切替</button>
+                <button id="btnPtPickMap" disabled style="border: 1px solid var(--border-color); color: var(--accent-amber);" class="px-2 py-1 rounded text-[11px] font-bold disabled:opacity-40">地図タップ修正</button>
+                <button id="btnPtInterpolate" disabled style="border: 1px solid var(--border-color); color: var(--accent-cyan);" class="px-2 py-1 rounded text-[11px] font-bold disabled:opacity-40">+ 中間補完点</button>
+                <button id="btnPtDelete" disabled class="px-2 py-1 rounded bg-rose-600/20 text-rose-400 border border-rose-500/40 text-[11px] font-bold disabled:opacity-40">削除</button>
+              </div>
+              <button id="btnPtApply" disabled class="px-3 py-1 rounded bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-40">適用・距離再計算</button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t" style="border-color: var(--border-color);">
+              <span class="text-[11px] font-semibold" style="color: var(--text-muted);">GPSログ入出力:</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnExportGpsLogJson" style="border: 1px solid var(--border-color); color: var(--text-primary);" class="px-2 py-1 rounded text-[11px] font-bold">JSON出力</button>
+                <button id="btnExportGpsLogGpx" style="border: 1px solid var(--border-color); color: var(--text-primary);" class="px-2 py-1 rounded text-[11px] font-bold">GPX出力</button>
+                <label style="border: 1px solid var(--border-color); color: var(--accent-cyan);" class="px-2 py-1 rounded text-[11px] font-bold cursor-pointer">
+                  読込(JSON/GPX)
+                  <input id="inputImportGpsLog" type="file" accept=".json,.gpx,application/json,application/gpx+xml,text/xml" class="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t" style="border-color: var(--border-color);">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-xs font-bold">記録軌跡ポイント一覧（タップで選択）</span>
+                <span id="trackListCount" class="text-[11px] mono-num" style="color: var(--text-muted);">0点</span>
+              </div>
+              <div id="trackPointList" class="max-h-44 overflow-y-auto scroll-thin space-y-1 pr-0.5">
+                <!-- Dynamically rendered -->
+              </div>
+            </div>
           </div>
 
           <!-- Signal Editor Form -->
@@ -733,8 +788,9 @@
         active: false,
         paused: false,
         watchId: null,
-        points: [], // { lat, lng, timestamp, speedKmh }
-        marks: []   // { pointIdx, lat, lng, name, timestamp, cumDistM }
+        points: [],       // { lat, lng, timestamp, speedKmh }
+        marks: [],        // { pointIdx, lat, lng, name, timestamp, cumDistM }
+        signalEvents: []  // { id, status, timestamp, lat, lng, speedKmh, cumDistM, pointIdx }
       };
       let titleTapCount = 0;
       let titleTapTimer = null;
@@ -1113,7 +1169,7 @@
           }).addTo(map);
         }
 
-        if (currentMode === 'logging') {
+        if (currentMode === 'edit' || currentMode === 'logging') {
           gpsLogSession.points.forEach((pt, idx) => {
             const isSel = idx === selectedTrackIdx;
             const isSig = !!pt.isSignal;
@@ -1129,7 +1185,8 @@
             }).addTo(map);
             cm.on('click', () => {
               selectedTrackIdx = idx;
-              renderLoggingView();
+              if (currentMode === 'edit') renderTrackPointEditor();
+              else renderLoggingView();
               renderGpsLogOverlay();
             });
             gpsMarkMarkers.push(cm);
@@ -1263,6 +1320,13 @@
         const isDebug = !!state.settings.debugMode;
         document.getElementById('debugBadge').classList.toggle('hidden', !isDebug);
         document.getElementById('simControlStrip').classList.toggle('hidden', !isDebug);
+
+        document.getElementById('btnToggleGps').textContent = `GPS: ${state.settings.gpsEnabled ? 'ON' : 'OFF'}`;
+        document.getElementById('btnToggleGps').style.color = state.settings.gpsEnabled ? 'var(--accent-cyan)' : 'var(--text-secondary)';
+        document.getElementById('btnToggleVoice').textContent = `音声: ${state.settings.voiceEnabled ? 'ON' : 'OFF'}`;
+        document.getElementById('btnToggleVoice').style.color = state.settings.voiceEnabled ? 'var(--accent-green)' : 'var(--text-secondary)';
+        document.getElementById('btnToggleWakeLock').textContent = `常時点灯: ${wakeLockSentinel ? 'ON' : 'OFF'}`;
+        document.getElementById('btnToggleWakeLock').style.color = wakeLockSentinel ? 'var(--accent-amber)' : 'var(--text-secondary)';
       }
 
       function renderDriveView() {
@@ -1296,6 +1360,63 @@
 
         document.getElementById('readoutRecSpeed').textContent = `${rec.min}-${rec.max}`;
         document.getElementById('readoutCurSpeed').textContent = Math.round(currentSpeedKmh);
+        const loggerSpd = document.getElementById('loggerCurSpeed');
+        if (loggerSpd) loggerSpd.textContent = Math.round(currentSpeedKmh);
+
+        // Update Graphic-First Dynamic Zoom Speedometer (Target Centered: [min-15, max+15])
+        const scaleMin = Math.max(0, rec.min - 15);
+        const scaleMax = rec.max + 15;
+        const span = Math.max(10, scaleMax - scaleMin);
+        const zoneLeft = Math.max(0, Math.min(100, ((rec.min - scaleMin) / span) * 100));
+        const zoneWidth = Math.max(8, Math.min(100 - zoneLeft, ((rec.max - rec.min) / span) * 100));
+        const curPct = Math.max(2, Math.min(98, ((currentSpeedKmh - scaleMin) / span) * 100));
+
+        document.getElementById('gaugeRangeLabel').textContent = `推奨 ${rec.min}-${rec.max} km/h`;
+        document.getElementById('gaugeZoneMinLabel').textContent = rec.min;
+        document.getElementById('gaugeZoneMaxLabel').textContent = rec.max;
+        const zoneEl = document.getElementById('gaugeTargetZone');
+        zoneEl.style.left = `${zoneLeft}%`;
+        zoneEl.style.width = `${zoneWidth}%`;
+
+        const gaugeCard = document.getElementById('sidebarSpeedometer');
+        const gaugeDelta = document.getElementById('gaugeDeltaBadge');
+        const gaugeNeedle = document.getElementById('gaugeNeedle');
+        const needleTop = document.getElementById('gaugeNeedleTop');
+        const needleBot = document.getElementById('gaugeNeedleBot');
+        gaugeNeedle.style.left = `${curPct}%`;
+
+        const setNeedleColor = (hex) => {
+          gaugeNeedle.style.backgroundColor = hex;
+          gaugeNeedle.style.boxShadow = `0 0 12px ${hex}`;
+          needleTop.style.borderTopColor = hex;
+          needleBot.style.borderBottomColor = hex;
+        };
+
+        if (currentSpeedKmh < rec.min) {
+          gaugeDelta.textContent = `▲ +${Math.round(rec.min - currentSpeedKmh)} km/h 加速`;
+          gaugeDelta.className = 'font-bold text-yellow-400';
+          setNeedleColor('#facc15');
+          zoneEl.style.background = 'rgba(34, 211, 238, 0.22)';
+          zoneEl.style.borderColor = '#22d3ee';
+          gaugeCard.style.borderColor = 'var(--border-color)';
+          gaugeCard.style.boxShadow = 'none';
+        } else if (currentSpeedKmh > rec.max) {
+          gaugeDelta.textContent = `▼ -${Math.round(currentSpeedKmh - rec.max)} km/h 減速`;
+          gaugeDelta.className = 'font-bold text-orange-400';
+          setNeedleColor('#f97316');
+          zoneEl.style.background = 'rgba(34, 211, 238, 0.22)';
+          zoneEl.style.borderColor = '#22d3ee';
+          gaugeCard.style.borderColor = 'var(--border-color)';
+          gaugeCard.style.boxShadow = 'none';
+        } else {
+          gaugeDelta.textContent = '● ターゲットゾーン内';
+          gaugeDelta.className = 'font-bold text-emerald-400';
+          setNeedleColor('#34d399');
+          zoneEl.style.background = 'rgba(16, 185, 129, 0.42)';
+          zoneEl.style.borderColor = '#34d399';
+          gaugeCard.style.borderColor = '#10b981';
+          gaugeCard.style.boxShadow = '0 0 14px rgba(16, 185, 129, 0.35)';
+        }
 
         const adviceEl = document.getElementById('paceAdviceLabel');
         if (currentSpeedKmh < rec.min) {
@@ -1363,17 +1484,16 @@
       }
 
       function updatePhaseUi() {
-        const statusText = document.getElementById('phaseStatusText');
-        const btnReset = document.getElementById('btnResetPhaseAnchor');
-        const progWrap = document.getElementById('phaseProgressWrap');
-        const progBar = document.getElementById('phaseProgressBar');
         const btnG = document.getElementById('btnLogGreen');
         const btnA = document.getElementById('btnLogAmber');
         const btnR = document.getElementById('btnLogRed');
+        const tG = document.getElementById('timerPhaseGreen');
+        const tA = document.getElementById('timerPhaseAmber');
+        const tR = document.getElementById('timerPhaseRed');
         const bG = document.getElementById('badgePhaseGreen');
         const bA = document.getElementById('badgePhaseAmber');
         const bR = document.getElementById('badgePhaseRed');
-        if (!statusText) return;
+        if (!btnG || !tG) return;
 
         const route = getActiveRoute();
         const rp = (route && route.params) ? route.params : state.settings;
@@ -1389,10 +1509,9 @@
 
         // Fallback when no cycle basis or no anchor
         if (!phaseAnchor || cycle < 20 || greenPct <= 0 || greenPct >= 100) {
-          statusText.textContent = '想定現示: 推定なし（基準未設定 — 信号記録で同期）';
-          statusText.style.color = 'var(--text-muted)';
-          btnReset.classList.add('hidden');
-          progWrap.classList.add('hidden');
+          tG.textContent = '--';
+          tA.textContent = '--';
+          tR.textContent = '--';
           clearHighlight();
           return;
         }
@@ -1401,7 +1520,6 @@
         const amberSec = 3;
         const redSec = Math.max(5, cycle - greenSec - amberSec);
 
-        // Anchor offset within cycle
         let anchorOffset = 0;
         if (phaseAnchor.status === 'amber') anchorOffset = greenSec;
         else if (phaseAnchor.status === 'red') anchorOffset = greenSec + amberSec;
@@ -1410,38 +1528,21 @@
         const posInCycle = (anchorOffset + elapsed) % cycle;
 
         let curPhase = 'green';
-        let nextPhaseName = '黄';
         let remSec = 0;
-        let phaseTotal = greenSec;
-        let barColor = 'bg-emerald-400';
-
         if (posInCycle < greenSec) {
           curPhase = 'green';
-          nextPhaseName = '黄';
           remSec = Math.ceil(greenSec - posInCycle);
-          phaseTotal = greenSec;
-          barColor = 'bg-emerald-400';
         } else if (posInCycle < greenSec + amberSec) {
           curPhase = 'amber';
-          nextPhaseName = '赤';
           remSec = Math.ceil(greenSec + amberSec - posInCycle);
-          phaseTotal = amberSec;
-          barColor = 'bg-amber-400';
         } else {
           curPhase = 'red';
-          nextPhaseName = '青';
           remSec = Math.ceil(cycle - posInCycle);
-          phaseTotal = redSec;
-          barColor = 'bg-rose-400';
         }
 
-        const jpMap = { green: '青', amber: '黄', red: '赤' };
-        statusText.textContent = `想定現示: ${jpMap[curPhase]}（あと ${remSec}秒 → ${nextPhaseName}）`;
-        statusText.style.color = curPhase === 'green' ? 'var(--accent-green)' : (curPhase === 'amber' ? 'var(--accent-amber)' : 'var(--accent-red)');
-        btnReset.classList.remove('hidden');
-        progWrap.classList.remove('hidden');
-        progBar.className = `h-full transition-all duration-300 ${barColor}`;
-        progBar.style.width = `${Math.max(0, Math.min(100, Math.round((remSec / phaseTotal) * 100)))}%`;
+        tG.textContent = curPhase === 'green' ? `${remSec}s` : '--';
+        tA.textContent = curPhase === 'amber' ? `${remSec}s` : '--';
+        tR.textContent = curPhase === 'red' ? `${remSec}s` : '--';
 
         clearHighlight();
         const activeBtn = curPhase === 'green' ? btnG : (curPhase === 'amber' ? btnA : btnR);
@@ -1499,11 +1600,26 @@
           }
         }
         renderLoggingView();
+        if (currentMode === 'edit') renderTrackPointEditor();
         renderMapRoute();
       }
 
       function renderLoggingView() {
         updateGpsLogUi();
+        const evEl = document.getElementById('logSignalEventsSummary');
+        if (evEl) {
+          const evs = gpsLogSession.signalEvents || [];
+          if (evs.length === 0) {
+            evEl.textContent = '記録イベント: 0件';
+          } else {
+            const last = evs[evs.length - 1];
+            const jp = last.status === 'green' ? '青' : (last.status === 'amber' ? '黄' : '赤');
+            evEl.textContent = `記録イベント: ${evs.length}件（最新: ${jp} @ ${last.cumDistM}m）`;
+          }
+        }
+      }
+
+      function renderTrackPointEditor() {
         const pts = gpsLogSession.points;
         document.getElementById('trackListCount').textContent = `${pts.length}点`;
 
@@ -1573,11 +1689,14 @@
       function updateGpsLogUi() {
         const badge = document.getElementById('gpsLogStatusBadge');
         const stats = document.getElementById('gpsLogStatsText');
-        const btnStart = document.getElementById('btnGpsLogStart');
-        const btnPause = document.getElementById('btnGpsLogPause');
-        const btnFinish = document.getElementById('btnGpsLogFinish');
+        const btnMaster = document.getElementById('btnGpsLogMaster');
+        const lblMaster = document.getElementById('gpsLogMasterLabel');
+        const subMaster = document.getElementById('gpsLogMasterSub');
         const btnMark = document.getElementById('btnGpsLogMark');
-        if (!badge) return;
+        const loggerSpd = document.getElementById('loggerCurSpeed');
+        if (!badge || !btnMaster) return;
+
+        if (loggerSpd) loggerSpd.textContent = Math.round(currentSpeedKmh);
 
         let totalDist = 0;
         for (let i = 1; i < gpsLogSession.points.length; i++) {
@@ -1589,33 +1708,30 @@
         stats.textContent = `${gpsLogSession.points.length}点 / マーク${gpsLogSession.marks.length} / ${totalDist}m`;
         if (!gpsLogSession.active) {
           badge.textContent = gpsLogSession.points.length > 0 ? '読込/完了' : '待機中';
-          badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 font-bold';
-          btnStart.disabled = false;
-          btnPause.disabled = true;
-          btnPause.textContent = '❚❚ 一時停止';
-          btnFinish.disabled = gpsLogSession.points.length < 2 && gpsLogSession.marks.length < 2;
+          badge.className = 'text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-bold';
+          btnMaster.className = 'btn-signal rounded-lg p-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black flex flex-col items-center justify-center min-h-[74px] shadow border-b-4 border-emerald-800 select-none';
+          lblMaster.textContent = '開始';
+          subMaster.textContent = 'タップで記録';
           btnMark.disabled = true;
         } else if (gpsLogSession.paused) {
           badge.textContent = '一時停止';
-          badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold';
-          btnStart.disabled = true;
-          btnPause.disabled = false;
-          btnPause.textContent = '▶ 再開';
-          btnFinish.disabled = false;
+          badge.className = 'text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold';
+          btnMaster.className = 'btn-signal rounded-lg p-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black flex flex-col items-center justify-center min-h-[74px] shadow border-b-4 border-cyan-700 select-none';
+          lblMaster.textContent = '再開';
+          subMaster.textContent = '長押しで終了・生成';
           btnMark.disabled = false;
         } else {
           badge.textContent = '記録中';
-          badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold';
-          btnStart.disabled = true;
-          btnPause.disabled = false;
-          btnPause.textContent = '❚❚ 一時停止';
-          btnFinish.disabled = false;
+          badge.className = 'text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold';
+          btnMaster.className = 'btn-signal rounded-lg p-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black flex flex-col items-center justify-center min-h-[74px] shadow border-b-4 border-amber-700 select-none';
+          lblMaster.textContent = '一時停止';
+          subMaster.textContent = '長押しで終了・生成';
           btnMark.disabled = false;
         }
       }
 
       function renderEditView() {
-        updateGpsLogUi();
+        renderTrackPointEditor();
         const route = getActiveRoute();
         if (!route) return;
         document.getElementById('editRouteName').value = route.name;
@@ -1788,18 +1904,14 @@
         phaseAnchor = { timestampMs: Date.now(), status, signalId: sig.id };
         saveState();
 
-        const prevIdx = targetIdx;
-        advanceSegment(1);
-        const nextSig = route.signals[targetIdx];
-        const nextRec = nextSig ? computeRecommendedSpeed(nextSig) : null;
-        triggerFeedback(status, nextSig, nextRec);
+        const curRec = computeRecommendedSpeed(sig);
+        triggerFeedback(status, sig, curRec);
+        renderAll();
 
         const jpLabel = status === 'green' ? '青' : (status === 'amber' ? '黄' : '赤');
         showToast(`${sig.name} [${jpLabel}] を記録 (${Math.round(logEntry.speedKmh)}km/h)`, () => {
           state.logs = state.logs.filter(l => l.id !== logEntry.id);
-          targetIdx = prevIdx;
-          simSegProgress = 0;
-          updateVehicleFromSimProgress();
+          phaseAnchor = null;
           saveState();
           renderAll();
         });
@@ -1939,6 +2051,7 @@
         } catch (e) {
           showToast('画面常時点灯の許可が保留されました');
         }
+        renderHeader();
         renderDriveView();
       }
 
@@ -1975,11 +2088,7 @@
         document.getElementById('tabDrive').addEventListener('click', () => { currentMode = 'drive'; renderAll(); });
         document.getElementById('tabLogging').addEventListener('click', () => { currentMode = 'logging'; renderAll(); });
         document.getElementById('btnGoToLogging').addEventListener('click', () => { currentMode = 'logging'; renderAll(); });
-        document.getElementById('btnResetPhaseAnchor').addEventListener('click', () => {
-          phaseAnchor = null;
-          updatePhaseUi();
-          showToast('想定現示の同期を解除しました');
-        });
+
 
         document.getElementById('btnLoadRouteTrack').addEventListener('click', () => {
           const r = getActiveRoute();
@@ -2105,9 +2214,56 @@
         document.getElementById('btnToggleVoice').addEventListener('click', () => {
           state.settings.voiceEnabled = !state.settings.voiceEnabled;
           saveState();
+          renderHeader();
           renderDriveView();
         });
         document.getElementById('btnToggleWakeLock').addEventListener('click', toggleWakeLock);
+
+        function recordLoggingSignalEvent(status) {
+          let lat = null, lng = null, cumDistM = 0;
+          if (gpsLogSession.points.length > 0) {
+            const last = gpsLogSession.points[gpsLogSession.points.length - 1];
+            lat = last.lat; lng = last.lng;
+            for (let i = 1; i < gpsLogSession.points.length; i++) {
+              cumDistM += haversineM(gpsLogSession.points[i - 1].lat, gpsLogSession.points[i - 1].lng, gpsLogSession.points[i].lat, gpsLogSession.points[i].lng);
+            }
+          } else if (vehiclePos) {
+            lat = vehiclePos.lat; lng = vehiclePos.lng;
+          } else if (map) {
+            const c = map.getCenter();
+            lat = c.lat; lng = c.lng;
+          }
+          if (lat === null || lng === null) return;
+
+          const ev = {
+            id: 'sigev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            status,
+            timestamp: new Date().toISOString(),
+            lat,
+            lng,
+            speedKmh: Math.round(currentSpeedKmh || 0),
+            cumDistM,
+            pointIdx: Math.max(0, gpsLogSession.points.length - 1)
+          };
+          gpsLogSession.signalEvents.push(ev);
+
+          try {
+            if (navigator.vibrate) {
+              if (status === 'green') navigator.vibrate(45);
+              else if (status === 'amber') navigator.vibrate([40, 40, 40]);
+              else navigator.vibrate([90, 50, 90]);
+            }
+          } catch (e) {}
+          if (state.settings.voiceEnabled) playTone(status);
+
+          const jp = status === 'green' ? '青' : (status === 'amber' ? '黄' : '赤');
+          renderLoggingView();
+          showToast(`実走信号イベント [${jp}] を記録 (${cumDistM}m地点)`);
+        }
+
+        document.getElementById('btnLogPageGreen').addEventListener('click', () => recordLoggingSignalEvent('green'));
+        document.getElementById('btnLogPageAmber').addEventListener('click', () => recordLoggingSignalEvent('amber'));
+        document.getElementById('btnLogPageRed').addEventListener('click', () => recordLoggingSignalEvent('red'));
 
         document.getElementById('btnLogGreen').addEventListener('click', () => recordSignalStatus('green'));
         document.getElementById('btnLogAmber').addEventListener('click', () => recordSignalStatus('amber'));
@@ -2536,11 +2692,12 @@
           renderGpsLogOverlay();
         }
 
-        document.getElementById('btnGpsLogStart').addEventListener('click', () => {
+        function startGpsLogging() {
           gpsLogSession.active = true;
           gpsLogSession.paused = false;
           gpsLogSession.points = [];
           gpsLogSession.marks = [];
+          gpsLogSession.signalEvents = [];
           if ('geolocation' in navigator) {
             gpsLogSession.watchId = navigator.geolocation.watchPosition(
               pos => {
@@ -2555,44 +2712,9 @@
           updateGpsLogUi();
           renderGpsLogOverlay();
           showToast('GPSロギングを開始しました');
-        });
+        }
 
-        document.getElementById('btnGpsLogPause').addEventListener('click', () => {
-          if (!gpsLogSession.active) return;
-          gpsLogSession.paused = !gpsLogSession.paused;
-          updateGpsLogUi();
-          showToast(gpsLogSession.paused ? 'GPSロギングを一時停止しました' : 'GPSロギングを再開しました');
-        });
-
-        document.getElementById('btnGpsLogMark').addEventListener('click', () => {
-          if (!gpsLogSession.active) return;
-          let lat, lng;
-          if (gpsLogSession.points.length > 0) {
-            const last = gpsLogSession.points[gpsLogSession.points.length - 1];
-            lat = last.lat; lng = last.lng;
-          } else if (vehiclePos) {
-            lat = vehiclePos.lat; lng = vehiclePos.lng;
-          } else if (map) {
-            const c = map.getCenter();
-            lat = c.lat; lng = c.lng;
-          } else {
-            return;
-          }
-
-          const num = gpsLogSession.marks.length + 1;
-          const sigName = `実走信号 #${num}`;
-          if (gpsLogSession.points.length > 0) {
-            const last = gpsLogSession.points[gpsLogSession.points.length - 1];
-            last.isSignal = true;
-            last.signalName = sigName;
-          } else {
-            recordGpsLogPoint(lat, lng, currentSpeedKmh, true, sigName);
-          }
-          recalcTrackAndSyncRoute();
-          showToast(`信号ポイント #${num} をマークしました`);
-        });
-
-        document.getElementById('btnGpsLogFinish').addEventListener('click', () => {
+        function finishGpsLoggingAndCreateRoute() {
           if (gpsLogSession.watchId !== null && navigator.geolocation) {
             navigator.geolocation.clearWatch(gpsLogSession.watchId);
             gpsLogSession.watchId = null;
@@ -2639,8 +2761,32 @@
             id: 'route_' + ts,
             name: routeName,
             signals: newSignals,
-            trackPoints: gpsLogSession.points.map(p => ({ ...p }))
+            trackPoints: gpsLogSession.points.map(p => ({ ...p })),
+            signalEvents: (gpsLogSession.signalEvents || []).map(ev => ({ ...ev }))
           };
+          (gpsLogSession.signalEvents || []).forEach(ev => {
+            let bestSig = newSignals[0];
+            let bestD = Infinity;
+            newSignals.forEach(s => {
+              const d = haversineM(ev.lat, ev.lng, s.lat, s.lng);
+              if (d < bestD) { bestD = d; bestSig = s; }
+            });
+            if (bestSig) {
+              const dObj = new Date(ev.timestamp);
+              state.logs.push({
+                id: ev.id,
+                routeId: newRoute.id,
+                signalId: bestSig.id,
+                signalName: bestSig.name,
+                status: ev.status,
+                timestamp: ev.timestamp,
+                dayOfWeek: dObj.getDay(),
+                timeBand: getTimeBand(dObj),
+                speedKmh: ev.speedKmh || 0,
+                travelTimeSec: 0
+              });
+            }
+          });
           state.routes.push(newRoute);
           state.activeRouteId = newRoute.id;
           targetIdx = 1;
@@ -2648,7 +2794,68 @@
           updateVehicleFromSimProgress();
           renderAll();
           showToast(`GPSログから「${routeName}」を生成しました`);
+        }
+
+        let masterHoldTimer = null;
+        let masterLongPressed = false;
+        const btnMaster = document.getElementById('btnGpsLogMaster');
+        btnMaster.addEventListener('pointerdown', () => {
+          masterLongPressed = false;
+          if (!gpsLogSession.active) return;
+          clearTimeout(masterHoldTimer);
+          masterHoldTimer = setTimeout(() => {
+            masterLongPressed = true;
+            try { if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } catch (e) {}
+            finishGpsLoggingAndCreateRoute();
+          }, 700);
         });
+        const cancelMasterHold = () => { clearTimeout(masterHoldTimer); };
+        btnMaster.addEventListener('pointerup', cancelMasterHold);
+        btnMaster.addEventListener('pointerleave', cancelMasterHold);
+        btnMaster.addEventListener('pointercancel', cancelMasterHold);
+        btnMaster.addEventListener('click', () => {
+          if (masterLongPressed) {
+            masterLongPressed = false;
+            return;
+          }
+          if (!gpsLogSession.active) {
+            startGpsLogging();
+          } else {
+            gpsLogSession.paused = !gpsLogSession.paused;
+            updateGpsLogUi();
+            showToast(gpsLogSession.paused ? 'GPSロギングを一時停止しました' : 'GPSロギングを再開しました');
+          }
+        });
+
+        document.getElementById('btnGpsLogMark').addEventListener('click', () => {
+          if (!gpsLogSession.active) return;
+          let lat, lng;
+          if (gpsLogSession.points.length > 0) {
+            const last = gpsLogSession.points[gpsLogSession.points.length - 1];
+            lat = last.lat; lng = last.lng;
+          } else if (vehiclePos) {
+            lat = vehiclePos.lat; lng = vehiclePos.lng;
+          } else if (map) {
+            const c = map.getCenter();
+            lat = c.lat; lng = c.lng;
+          } else {
+            return;
+          }
+
+          const num = gpsLogSession.marks.length + 1;
+          const sigName = `実走信号 #${num}`;
+          if (gpsLogSession.points.length > 0) {
+            const last = gpsLogSession.points[gpsLogSession.points.length - 1];
+            last.isSignal = true;
+            last.signalName = sigName;
+          } else {
+            recordGpsLogPoint(lat, lng, currentSpeedKmh, true, sigName);
+          }
+          recalcTrackAndSyncRoute();
+          showToast(`信号ポイント #${num} をマークしました`);
+        });
+
+
 
         document.getElementById('btnExportGpsLogJson').addEventListener('click', () => {
           if (gpsLogSession.points.length === 0 && gpsLogSession.marks.length === 0) {
@@ -2659,7 +2866,8 @@
             type: 'signal_pace_note_gps_log',
             exportedAt: new Date().toISOString(),
             points: gpsLogSession.points,
-            marks: gpsLogSession.marks
+            marks: gpsLogSession.marks,
+            signalEvents: gpsLogSession.signalEvents || []
           };
           const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
@@ -2732,6 +2940,7 @@
                 gpsLogSession.active = false;
                 gpsLogSession.points = Array.isArray(parsed.points) ? parsed.points : [];
                 gpsLogSession.marks = Array.isArray(parsed.marks) ? parsed.marks : [];
+                gpsLogSession.signalEvents = Array.isArray(parsed.signalEvents) ? parsed.signalEvents : [];
               }
               updateGpsLogUi();
               renderGpsLogOverlay();
@@ -2759,6 +2968,12 @@
         renderAll();
         setInterval(updatePhaseUi, 1000);
       });
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
     })();
   </script>
 </body>
