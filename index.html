@@ -773,6 +773,9 @@
 
       // Vehicle & Simulation State
       let currentSpeedKmh = 42;
+      let smoothedSpeed = 42;
+      let smoothedRecMin = null;
+      let smoothedRecMax = null;
       let simRunning = false;
       let simRate = 1;
       let simSegProgress = 0; // 0.0 -> 1.0 along current segment
@@ -1507,13 +1510,22 @@
         const loggerSpd = document.getElementById('loggerCurSpeed');
         if (loggerSpd) loggerSpd.textContent = Math.round(currentSpeedKmh);
 
-        // Update Graphic-First Dynamic Zoom Speedometer (Target Centered: [min-15, max+15])
-        const scaleMin = Math.max(0, rec.min - 15);
-        const scaleMax = rec.max + 15;
+        // Smooth speed & target zone to prevent visual flicker
+        smoothedSpeed += (currentSpeedKmh - smoothedSpeed) * 0.25;
+        if (smoothedRecMin === null || smoothedRecMax === null || Math.abs(rec.min - smoothedRecMin) > 18) {
+          smoothedRecMin = rec.min;
+          smoothedRecMax = rec.max;
+        } else {
+          smoothedRecMin += (rec.min - smoothedRecMin) * 0.2;
+          smoothedRecMax += (rec.max - smoothedRecMax) * 0.2;
+        }
+
+        const scaleMin = Math.max(0, smoothedRecMin - 15);
+        const scaleMax = smoothedRecMax + 15;
         const span = Math.max(10, scaleMax - scaleMin);
-        const zoneLeft = Math.max(0, Math.min(100, ((rec.min - scaleMin) / span) * 100));
-        const zoneWidth = Math.max(8, Math.min(100 - zoneLeft, ((rec.max - rec.min) / span) * 100));
-        const curPct = Math.max(2, Math.min(98, ((currentSpeedKmh - scaleMin) / span) * 100));
+        const zoneLeft = Math.max(0, Math.min(100, ((smoothedRecMin - scaleMin) / span) * 100));
+        const zoneWidth = Math.max(8, Math.min(100 - zoneLeft, ((smoothedRecMax - smoothedRecMin) / span) * 100));
+        const curPct = Math.max(2, Math.min(98, ((smoothedSpeed - scaleMin) / span) * 100));
 
         document.getElementById('gaugeRangeLabel').textContent = `推奨 ${rec.min}-${rec.max} km/h`;
         document.getElementById('gaugeZoneMinLabel').textContent = rec.min;
@@ -1527,6 +1539,7 @@
         const gaugeNeedle = document.getElementById('gaugeNeedle');
         const needleTop = document.getElementById('gaugeNeedleTop');
         const needleBot = document.getElementById('gaugeNeedleBot');
+        const adviceEl = document.getElementById('paceAdviceLabel');
         gaugeNeedle.style.left = `${curPct}%`;
 
         const setNeedleColor = (hex) => {
@@ -1537,6 +1550,13 @@
         };
 
         if (rec.isWait) {
+          gaugeDelta.textContent = '■ 赤待ち予測・減速';
+          gaugeDelta.className = 'font-bold text-orange-400';
+          setNeedleColor('#f97316');
+          zoneEl.style.background = 'rgba(244, 63, 94, 0.22)';
+          zoneEl.style.borderColor = '#fb7185';
+          gaugeCard.style.borderColor = 'var(--border-color)';
+          gaugeCard.style.boxShadow = 'none';
           adviceEl.textContent = '■ 赤待ち予測・減速推奨';
           adviceEl.className = 'text-[11px] font-bold mt-1 text-rose-400 truncate';
         } else if (currentSpeedKmh < rec.min) {
@@ -1547,6 +1567,8 @@
           zoneEl.style.borderColor = '#22d3ee';
           gaugeCard.style.borderColor = 'var(--border-color)';
           gaugeCard.style.boxShadow = 'none';
+          adviceEl.textContent = `▲ +${Math.round(rec.min - currentSpeedKmh)}km/h 加速推奨`;
+          adviceEl.className = 'text-[11px] font-bold mt-1 text-amber-400 truncate';
         } else if (currentSpeedKmh > rec.max) {
           gaugeDelta.textContent = `▼ -${Math.round(currentSpeedKmh - rec.max)} km/h 減速`;
           gaugeDelta.className = 'font-bold text-orange-400';
@@ -1555,6 +1577,8 @@
           zoneEl.style.borderColor = '#22d3ee';
           gaugeCard.style.borderColor = 'var(--border-color)';
           gaugeCard.style.boxShadow = 'none';
+          adviceEl.textContent = `▼ -${Math.round(currentSpeedKmh - rec.max)}km/h 減速推奨`;
+          adviceEl.className = 'text-[11px] font-bold mt-1 text-rose-400 truncate';
         } else {
           gaugeDelta.textContent = '● ターゲットゾーン内';
           gaugeDelta.className = 'font-bold text-emerald-400';
@@ -1563,16 +1587,6 @@
           zoneEl.style.borderColor = '#34d399';
           gaugeCard.style.borderColor = '#10b981';
           gaugeCard.style.boxShadow = '0 0 14px rgba(16, 185, 129, 0.35)';
-        }
-
-        const adviceEl = document.getElementById('paceAdviceLabel');
-        if (currentSpeedKmh < rec.min) {
-          adviceEl.textContent = `▲ +${Math.round(rec.min - currentSpeedKmh)}km/h 加速推奨`;
-          adviceEl.className = 'text-[11px] font-bold mt-1 text-amber-400 truncate';
-        } else if (currentSpeedKmh > rec.max) {
-          adviceEl.textContent = `▼ -${Math.round(currentSpeedKmh - rec.max)}km/h 減速推奨`;
-          adviceEl.className = 'text-[11px] font-bold mt-1 text-rose-400 truncate';
-        } else {
           adviceEl.textContent = '● 適正ペース維持';
           adviceEl.className = 'text-[11px] font-bold mt-1 text-emerald-400 truncate';
         }
