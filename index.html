@@ -264,6 +264,9 @@
               <button id="btnSimRate" style="border: 1px solid var(--border-color); color: var(--text-primary);" class="px-2 py-1 rounded text-xs font-bold mono-num">
                 1x
               </button>
+              <button id="btnSimLoadDemo" class="px-2 py-1 rounded text-[11px] font-bold bg-purple-500/25 text-purple-200 border border-purple-400/50 hover:bg-purple-500/40">
+                デモルート
+              </button>
             </div>
             <div class="flex items-center gap-1.5">
               <span class="text-[10px] font-semibold" style="color: var(--text-muted);">模擬速度</span>
@@ -462,6 +465,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-sm font-bold">ルート管理</h2>
               <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnLoadDemoRoute" class="px-2 py-1 rounded bg-purple-500/25 text-purple-300 border border-purple-400/50 text-xs font-bold">デモルート読込</button>
                 <button id="btnAddRoute" class="px-2 py-1 rounded bg-cyan-500 text-slate-950 text-xs font-bold">+ 新規ルート</button>
                 <button id="btnDuplicateRoute" class="px-2 py-1 rounded bg-sky-500/20 text-sky-400 border border-sky-500/40 text-xs font-bold">複製</button>
                 <button id="btnReverseRoute" class="px-2 py-1 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40 text-xs font-bold">反転コピー(復路)</button>
@@ -772,6 +776,7 @@
       let simRunning = false;
       let simRate = 1;
       let simSegProgress = 0; // 0.0 -> 1.0 along current segment
+      let simClockOffsetMs = 0; // Extra elapsed ms when SIM runs > 1x
       let simIntervalId = null;
       let segmentStartTime = Date.now();
       let vehiclePos = null;
@@ -878,10 +883,100 @@
       }
 
       // Recommended Speed Calculation Logic
-      function computeRecommendedSpeed(signal) {
+      function createDemoRouteData() {
+        const ts = Date.now();
+        const sigs = [
+          { id: `demo_${ts}_0`, name: '市民公園前（スタート）', distFromPrevM: 0, lat: 34.967678, lng: 136.615961, memo: 'テスト開始地点' },
+          { id: `demo_${ts}_1`, name: '中央通り西（青残り数秒）', distFromPrevM: 220, lat: 34.967288, lng: 136.617350, memo: '標準サイクル 35/3/40s', recMin: 35, recMax: 43, signalCycle: { greenSec: 35, amberSec: 3, redSec: 40, phaseOffsetSec: 29 } },
+          { id: `demo_${ts}_2`, name: '近鉄四日市駅東口（黄直前）', distFromPrevM: 270, lat: 34.966898, lng: 136.618738, memo: '青短・赤長 20/3/55s', recMin: 40, recMax: 48, signalCycle: { greenSec: 20, amberSec: 3, redSec: 55, phaseOffsetSec: 18 } },
+          { id: `demo_${ts}_3`, name: '諏訪栄町（赤の途中）', distFromPrevM: 260, lat: 34.965871, lng: 136.621324, memo: '標準サイクル 35/3/40s', recMin: 32, recMax: 40, signalCycle: { greenSec: 35, amberSec: 3, redSec: 40, phaseOffsetSec: 52 } },
+          { id: `demo_${ts}_4`, name: '市役所前・国道1号（赤→青直前）', distFromPrevM: 300, lat: 34.965151, lng: 136.624469, memo: '幹線長め 50/4/45s', recMin: 44, recMax: 52, signalCycle: { greenSec: 50, amberSec: 4, redSec: 45, phaseOffsetSec: 93 } },
+          { id: `demo_${ts}_5`, name: '本町（青の序盤）', distFromPrevM: 450, lat: 34.963710, lng: 136.629043, memo: '青長め 45/3/42s', recMin: 42, recMax: 50, signalCycle: { greenSec: 45, amberSec: 3, redSec: 42, phaseOffsetSec: 8 } },
+          { id: `demo_${ts}_6`, name: 'JR四日市駅前（赤の序盤）', distFromPrevM: 180, lat: 34.963039, lng: 136.629611, memo: '赤長め 25/3/50s', recMin: 30, recMax: 38, signalCycle: { greenSec: 25, amberSec: 3, redSec: 50, phaseOffsetSec: 32 } }
+        ];
+        const trackPoints = [];
+        for (let i = 0; i < sigs.length; i++) {
+          trackPoints.push({ lat: sigs[i].lat, lng: sigs[i].lng, isSignal: true, signalName: sigs[i].name, speedKmh: 40 });
+          if (i < sigs.length - 1) {
+            const midLat = Number(((sigs[i].lat + sigs[i + 1].lat) / 2).toFixed(6));
+            const midLng = Number(((sigs[i].lng + sigs[i + 1].lng) / 2).toFixed(6));
+            trackPoints.push({ lat: midLat, lng: midLng, isSignal: false, speedKmh: 42 });
+          }
+        }
+        return {
+          id: 'route_demo_' + ts,
+          name: '【テスト用】信号サイクルデモルート',
+          demoEpochMs: ts,
+          signals: sigs,
+          trackPoints
+        };
+      }
+
+      function getSignalPhaseInfo(signal) {
         const route = getActiveRoute();
         const rp = (route && route.params) ? route.params : state.settings;
-        const baseV = Number(rp.baseSpeedKmh || state.settings.baseSpeedKmh) || 42;
+        const cycle = Number(rp.cycleSec || state.settings.cycleSec) || 0;
+        const greenPct = Number(rp.greenRatioPct || state.settings.greenRatioPct) || 0;
+        const sc = signal && signal.signalCycle ? signal.signalCycle : null;
+        const nowVirtualMs = Date.now() + simClockOffsetMs;
+
+        let effCycle = cycle;
+        let greenSec = Math.max(5, Math.round(cycle * (greenPct / 100)));
+        let amberSec = 3;
+        let redSec = Math.max(5, cycle - greenSec - amberSec);
+        let posInCycle = 0;
+        let hasBasis = false;
+
+        if (sc && sc.greenSec > 0 && sc.redSec > 0) {
+          greenSec = Number(sc.greenSec);
+          amberSec = Number(sc.amberSec) || 3;
+          redSec = Number(sc.redSec);
+          effCycle = greenSec + amberSec + redSec;
+          const epochMs = (phaseAnchor && phaseAnchor.signalId === signal.id)
+            ? phaseAnchor.timestampMs
+            : ((route && route.demoEpochMs) || nowVirtualMs);
+          let offset = Number(sc.phaseOffsetSec) || 0;
+          if (phaseAnchor && phaseAnchor.signalId === signal.id) {
+            if (phaseAnchor.status === 'green') offset = 0;
+            else if (phaseAnchor.status === 'amber') offset = greenSec;
+            else offset = greenSec + amberSec;
+          }
+          const elapsed = Math.max(0, (nowVirtualMs - epochMs) / 1000);
+          posInCycle = (offset + elapsed) % effCycle;
+          hasBasis = true;
+        } else if (phaseAnchor && cycle >= 20 && greenPct > 0 && greenPct < 100) {
+          let anchorOffset = 0;
+          if (phaseAnchor.status === 'amber') anchorOffset = greenSec;
+          else if (phaseAnchor.status === 'red') anchorOffset = greenSec + amberSec;
+          const elapsed = Math.max(0, (nowVirtualMs - phaseAnchor.timestampMs) / 1000);
+          posInCycle = (anchorOffset + elapsed) % effCycle;
+          hasBasis = true;
+        }
+
+        if (!hasBasis) {
+          return { hasBasis: false, curPhase: null, remSec: 0, greenSec, amberSec, redSec, effCycle };
+        }
+
+        let curPhase = 'green';
+        let remSec = 0;
+        if (posInCycle < greenSec) {
+          curPhase = 'green';
+          remSec = Math.ceil(greenSec - posInCycle);
+        } else if (posInCycle < greenSec + amberSec) {
+          curPhase = 'amber';
+          remSec = Math.ceil(greenSec + amberSec - posInCycle);
+        } else {
+          curPhase = 'red';
+          remSec = Math.ceil(effCycle - posInCycle);
+        }
+
+        return { hasBasis: true, curPhase, remSec, greenSec, amberSec, redSec, effCycle };
+      }
+
+      function computeRecommendedSpeed(signal, remDistM = null) {
+        const route = getActiveRoute();
+        const rp = (route && route.params) ? route.params : state.settings;
+        const baseV = (signal.recMin && signal.recMax) ? Math.round((signal.recMin + signal.recMax) / 2) : (Number(rp.baseSpeedKmh || state.settings.baseSpeedKmh) || 42);
         const cycle = Number(rp.cycleSec || state.settings.cycleSec) || 110;
         const greenRatio = Math.max(0.2, Math.min(0.8, (Number(rp.greenRatioPct || state.settings.greenRatioPct) || 45) / 100));
         const dist = Math.max(50, Number(signal.distFromPrevM) || 250);
@@ -923,13 +1018,62 @@
         }
 
         target = Math.max(22, Math.min(60, target));
-        const minV = Math.max(20, target - Math.floor(halfBand / 2) - 1);
-        const maxV = Math.min(62, target + Math.ceil(halfBand / 2) + 1);
+        const minV = (signal.recMin && allSigLogs.length === 0) ? signal.recMin : Math.max(20, target - Math.floor(halfBand / 2) - 1);
+        const maxV = (signal.recMax && allSigLogs.length === 0) ? signal.recMax : Math.min(62, target + Math.ceil(halfBand / 2) + 1);
 
         const greenCount = allSigLogs.filter(l => l.status === 'green').length;
         const greenRate = allSigLogs.length > 0 ? Math.round((greenCount / allSigLogs.length) * 100) : null;
 
-        return { min: minV, max: maxV, target, source, greenRate, sampleCount: allSigLogs.length };
+        // Reverse-calculate dynamic green-wave target speed when remaining distance & signal phase basis are available
+        if (remDistM !== null && remDistM > 8) {
+          const ph = getSignalPhaseInfo(signal);
+          if (ph.hasBasis) {
+            const minLimit = 25;
+            const maxLimit = 60;
+            const windows = [];
+            if (ph.curPhase === 'green') {
+              windows.push({ start: 0, end: ph.remSec });
+              const nextOpen = ph.remSec + ph.amberSec + ph.redSec;
+              windows.push({ start: nextOpen, end: nextOpen + ph.greenSec });
+            } else {
+              const nextOpen = ph.remSec + (ph.curPhase === 'amber' ? ph.redSec : 0);
+              windows.push({ start: nextOpen, end: nextOpen + ph.greenSec });
+              const nextOpen2 = nextOpen + ph.effCycle;
+              windows.push({ start: nextOpen2, end: nextOpen2 + ph.greenSec });
+            }
+
+            for (const w of windows) {
+              const tMin = Math.max(1, w.start);
+              const tMax = Math.max(tMin + 1, w.end);
+              const rawMaxV = (remDistM / tMin) * 3.6;
+              const rawMinV = (remDistM / tMax) * 3.6;
+              const cMin = Math.max(minLimit, Math.ceil(rawMinV));
+              const cMax = Math.min(maxLimit, Math.floor(rawMaxV));
+              if (cMin <= cMax) {
+                return {
+                  min: cMin,
+                  max: cMax,
+                  target: Math.round((cMin + cMax) / 2),
+                  source: w.start === 0 ? '現青逆算' : '次青逆算',
+                  greenRate,
+                  sampleCount: allSigLogs.length,
+                  isWait: false
+                };
+              }
+            }
+            return {
+              min: minV,
+              max: maxV,
+              target,
+              source: '赤待ち減速',
+              greenRate,
+              sampleCount: allSigLogs.length,
+              isWait: true
+            };
+          }
+        }
+
+        return { min: minV, max: maxV, target, source, greenRate, sampleCount: allSigLogs.length, isWait: false };
       }
 
       // Feedback: Vibration, Audio Beep, Speech
@@ -1346,7 +1490,7 @@
           remDist = haversineM(vehiclePos.lat, vehiclePos.lng, tgtSig.lat, tgtSig.lng);
         }
 
-        const rec = computeRecommendedSpeed(tgtSig);
+        const rec = computeRecommendedSpeed(tgtSig, remDist);
         const nowBand = getTimeBand(new Date());
 
         document.getElementById('segIndexBadge').textContent = `S${targetIdx}/${totalSegs}`;
@@ -1392,7 +1536,10 @@
           needleBot.style.borderBottomColor = hex;
         };
 
-        if (currentSpeedKmh < rec.min) {
+        if (rec.isWait) {
+          adviceEl.textContent = '■ 赤待ち予測・減速推奨';
+          adviceEl.className = 'text-[11px] font-bold mt-1 text-rose-400 truncate';
+        } else if (currentSpeedKmh < rec.min) {
           gaugeDelta.textContent = `▲ +${Math.round(rec.min - currentSpeedKmh)} km/h 加速`;
           gaugeDelta.className = 'font-bold text-yellow-400';
           setNeedleColor('#facc15');
@@ -1495,11 +1642,6 @@
         const bR = document.getElementById('badgePhaseRed');
         if (!btnG || !tG) return;
 
-        const route = getActiveRoute();
-        const rp = (route && route.params) ? route.params : state.settings;
-        const cycle = Number(rp.cycleSec || state.settings.cycleSec) || 0;
-        const greenPct = Number(rp.greenRatioPct || state.settings.greenRatioPct) || 0;
-
         const clearHighlight = () => {
           [btnG, btnA, btnR].forEach(b => {
             b.classList.remove('ring-4', 'ring-white', 'scale-[1.02]', 'opacity-35', 'brightness-75');
@@ -1507,38 +1649,19 @@
           [bG, bA, bR].forEach(bg => bg.classList.add('hidden'));
         };
 
-        // Fallback when no cycle basis or no anchor
-        if (!phaseAnchor || cycle < 20 || greenPct <= 0 || greenPct >= 100) {
+        const route = getActiveRoute();
+        const tgtSig = (route && route.signals && route.signals[targetIdx]) ? route.signals[targetIdx] : null;
+        const ph = tgtSig ? getSignalPhaseInfo(tgtSig) : { hasBasis: false };
+
+        if (!ph.hasBasis) {
           tG.textContent = '--';
           tA.textContent = '--';
           tR.textContent = '--';
           clearHighlight();
           return;
         }
-
-        const greenSec = Math.max(5, Math.round(cycle * (greenPct / 100)));
-        const amberSec = 3;
-        const redSec = Math.max(5, cycle - greenSec - amberSec);
-
-        let anchorOffset = 0;
-        if (phaseAnchor.status === 'amber') anchorOffset = greenSec;
-        else if (phaseAnchor.status === 'red') anchorOffset = greenSec + amberSec;
-
-        const elapsed = Math.max(0, (Date.now() - phaseAnchor.timestampMs) / 1000);
-        const posInCycle = (anchorOffset + elapsed) % cycle;
-
-        let curPhase = 'green';
-        let remSec = 0;
-        if (posInCycle < greenSec) {
-          curPhase = 'green';
-          remSec = Math.ceil(greenSec - posInCycle);
-        } else if (posInCycle < greenSec + amberSec) {
-          curPhase = 'amber';
-          remSec = Math.ceil(greenSec + amberSec - posInCycle);
-        } else {
-          curPhase = 'red';
-          remSec = Math.ceil(cycle - posInCycle);
-        }
+        const curPhase = ph.curPhase;
+        const remSec = ph.remSec;
 
         tG.textContent = curPhase === 'green' ? `${remSec}s` : '--';
         tA.textContent = curPhase === 'amber' ? `${remSec}s` : '--';
@@ -1950,6 +2073,9 @@
       function stepSimulator() {
         const route = getActiveRoute();
         if (!route || route.signals.length < 2) return;
+        if (simRate > 1) {
+          simClockOffsetMs += 200 * (simRate - 1);
+        }
         const tgtSig = route.signals[targetIdx];
         const segDist = Math.max(30, Number(tgtSig.distFromPrevM) || 250);
         const mps = (currentSpeedKmh / 3.6) * simRate;
@@ -2300,6 +2426,21 @@
           saveState();
         });
 
+        function loadDemoRoute() {
+          const demo = createDemoRouteData();
+          state.routes.push(demo);
+          state.activeRouteId = demo.id;
+          targetIdx = 1;
+          simSegProgress = 0;
+          phaseAnchor = null;
+          saveState();
+          updateVehicleFromSimProgress();
+          renderAll();
+          showToast('テスト用デモルート（信号サイクル設定付き）を読み込みました');
+        }
+        document.getElementById('btnLoadDemoRoute').addEventListener('click', loadDemoRoute);
+        document.getElementById('btnSimLoadDemo').addEventListener('click', loadDemoRoute);
+
         document.getElementById('btnAddRoute').addEventListener('click', () => {
           openModal({
             title: '新規通勤ルート作成',
@@ -2641,7 +2782,9 @@
                   const newR = {
                     id: 'route_' + ts,
                     name: impRoute.name,
+                    demoEpochMs: Date.now(),
                     params: impRoute.params ? { ...impRoute.params } : undefined,
+                    trackPoints: Array.isArray(impRoute.trackPoints) ? impRoute.trackPoints : undefined,
                     signals: clonedSigs
                   };
                   state.routes.push(newR);
@@ -2966,7 +3109,10 @@
         bindEvents();
         applyMapLayout();
         renderAll();
-        setInterval(updatePhaseUi, 1000);
+        setInterval(() => {
+          if (currentMode === 'drive') renderDriveView();
+          else updatePhaseUi();
+        }, 500);
       });
 
       if ('serviceWorker' in navigator) {
