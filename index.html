@@ -629,6 +629,18 @@
             </div>
           </div>
 
+          <!-- Unified Intersections & OSM Overpass Extraction -->
+          <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 space-y-2 shrink-0">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-bold">交差点座標の自動統合・マップ抽出</h2>
+              <span id="unifiedIxSummary" class="text-[11px] mono-num font-semibold" style="color: var(--accent-cyan);">統合: 0箇所</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="btnRebuildIntersections" class="px-2.5 py-1.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 text-xs font-bold">近接信号を自動統合 (35m)</button>
+              <button id="btnExtractOsmIntersections" class="px-2.5 py-1.5 rounded bg-emerald-600/25 text-emerald-300 border border-emerald-500/40 text-xs font-bold">マップから交差点抽出</button>
+            </div>
+          </div>
+
           <!-- Signal Sequence List -->
           <div style="background-color: var(--bg-card); border: 1px solid var(--border-color);" class="rounded-xl p-3 space-y-2">
             <h2 class="text-sm font-bold">登録信号リスト（並び替え・編集）</h2>
@@ -835,6 +847,7 @@
           logs: [],
           signalCycleDB: {},
           compiledProfiles: {},
+          unifiedIntersections: [],
           settings: {
             theme: 'night',
             voiceEnabled: true,
@@ -853,6 +866,8 @@
       let state = loadState();
       let currentMode = 'drive'; // 'drive' | 'edit' | 'analytics'
       let targetIdx = 1; // Current target signal index (1 = first destination after start)
+      let navFinished = false;
+      let navOffRoute = false;
       let manualMapOverride = null; // null = auto responsive, true/false = manual override
       let mapFollow = true;
       let pickOnMapActive = false;
@@ -918,6 +933,7 @@
             if (parsed && Array.isArray(parsed.routes) && parsed.routes.length > 0) {
               if (!parsed.signalCycleDB) parsed.signalCycleDB = {};
               if (!parsed.compiledProfiles) parsed.compiledProfiles = {};
+              if (!Array.isArray(parsed.unifiedIntersections)) parsed.unifiedIntersections = [];
               return parsed;
             }
           }
@@ -951,6 +967,159 @@
         }
         if (targetIdx < 1) targetIdx = 1;
         if (targetIdx >= route.signals.length) targetIdx = route.signals.length - 1;
+      }
+
+      // Point-to-Polyline shortest distance in meters
+      function distanceToPolylineM(lat, lng, pts) {
+        if (!pts || pts.length === 0) return 0;
+        if (pts.length === 1) return haversineM(lat, lng, pts[0].lat, pts[0].lng);
+        const cosLat = Math.cos((lat * Math.PI) / 180);
+        const mPerDegLat = 111320;
+        const mPerDegLng = 111320 * cosLat;
+        let minD = Infinity;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const ax = (pts[i].lng - lng) * mPerDegLng;
+          const ay = (pts[i].lat - lat) * mPerDegLat;
+          const bx = (pts[i + 1].lng - lng) * mPerDegLng;
+          const by = (pts[i + 1].lat - lat) * mPerDegLat;
+          const dx = bx - ax;
+          const dy = by - ay;
+          const len2 = dx * dx + dy * dy;
+          let t = len2 > 0 ? (-(ax * dx + ay * dy) / len2) : 0;
+          t = Math.max(0, Math.min(1, t));
+          const px = ax + t * dx;
+          const py = ay + t * dy;
+          const d = Math.hypot(px, py);
+          if (d < minD) minD = d;
+        }
+        return minD;
+      }
+
+      // Cluster nearby signals across all routes within 35m
+      function rebuildUnifiedIntersections() {
+        const clusters = [];
+        state.routes.forEach(r => {
+          (r.signals || []).forEach(s => {
+            if (typeof s.lat !== 'number' || typeof s.lng !== 'number') return;
+            let matched = null;
+            for (const c of clusters) {
+              if (haversineM(c.lat, c.lng, s.lat, s.lng) <= 35) {
+                matched = c;
+                break;
+              }
+            }
+            if (matched) {
+              matched.members.push({ routeId: r.id, signalId: s.id, lat: s.lat, lng: s.lng, name: s.name });
+              const n = matched.members.length;
+              matched.lat = matched.members.reduce((sum, m) => sum + m.lat, 0) / n;
+              matched.lng = matched.members.reduce((sum, m) => sum + m.lng, 0) / n;
+            } else {
+              clusters.push({
+                uid: `ix_${clusters.length}`,
+                name: s.name,
+                lat: s.lat,
+                lng: s.lng,
+                members: [{ routeId: r.id, signalId: s.id, lat: s.lat, lng: s.lng, name: s.name }]
+              });
+            }
+          });
+        });
+        state.unifiedIntersections = clusters;
+        saveState();
+        const sumEl = document.getElementById('unifiedIxSummary');
+        if (sumEl) sumEl.textContent = `統合: ${clusters.length}箇所`;
+        return clusters;
+      }
+
+      async function extractOsmIntersections() {
+        const clusters = rebuildUnifiedIntersections();
+        if (clusters.length === 0) {
+          showToast('統合対象の信号がありません');
+          return;
+        }
+        const sumEl = document.getElementById('unifiedIxSummary');
+        const chunkSize = 8;
+        const chunks = [];
+        for (let i = 0; i < clusters.length; i += chunkSize) {
+          chunks.push(clusters.slice(i, i + chunkSize));
+        }
+
+        const allNodes = [];
+        let failedChunks = 0;
+
+        for (let ci = 0; ci < chunks.length; ci++) {
+          if (sumEl) sumEl.textContent = `抽出中 ${ci + 1}/${chunks.length}...`;
+          showToast(`Overpass API 照会中 (${ci + 1}/${chunks.length})...`);
+          const clauses = chunks[ci].map(c =>
+            `node(around:45,${c.lat.toFixed(6)},${c.lng.toFixed(6)})["highway"="traffic_signals"];node(around:45,${c.lat.toFixed(6)},${c.lng.toFixed(6)})["junction"];`
+          ).join('');
+          const query = `[out:json][timeout:12];(${clauses});out body;`;
+
+          let ok = false;
+          for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+            try {
+              const ctrl = new AbortController();
+              const tid = setTimeout(() => ctrl.abort(), 9000);
+              const res = await fetch('https://overpass-api.de/api/interpreter', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'data=' + encodeURIComponent(query),
+                signal: ctrl.signal
+              });
+              clearTimeout(tid);
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const data = await res.json();
+              if (Array.isArray(data.elements)) allNodes.push(...data.elements);
+              ok = true;
+            } catch (e) {
+              if (attempt === 1) failedChunks++;
+            }
+          }
+        }
+
+        try {
+          if (allNodes.length === 0 && failedChunks === chunks.length) {
+            throw new Error('All chunks failed');
+          }
+          const nodes = allNodes;
+
+          let updatedCount = 0;
+          clusters.forEach(c => {
+            let bestNode = null;
+            let bestDist = 46;
+            nodes.forEach(nd => {
+              if (typeof nd.lat !== 'number' || typeof nd.lon !== 'number') return;
+              const d = haversineM(c.lat, c.lng, nd.lat, nd.lon);
+              if (d < bestDist) {
+                bestDist = d;
+                bestNode = nd;
+              }
+            });
+            if (bestNode) {
+              c.lat = Number(bestNode.lat.toFixed(6));
+              c.lng = Number(bestNode.lon.toFixed(6));
+              const osmName = bestNode.tags && bestNode.tags.name ? bestNode.tags.name : null;
+              if (osmName) c.name = osmName;
+              c.members.forEach(m => {
+                const rt = state.routes.find(r => r.id === m.routeId);
+                const sig = rt && rt.signals.find(s => s.id === m.signalId);
+                if (sig) {
+                  sig.lat = c.lat;
+                  sig.lng = c.lng;
+                  if (osmName) sig.name = osmName;
+                }
+              });
+              updatedCount++;
+            }
+          });
+          saveState();
+          renderAll();
+          const suffix = failedChunks > 0 ? `（一部${failedChunks}チャンク失敗・重心維持）` : '';
+          showToast(`Overpass API: ${updatedCount}/${clusters.length}箇所を更新${suffix}`);
+        } catch (err) {
+          if (sumEl) sumEl.textContent = `統合: ${clusters.length}箇所`;
+          showToast('通信エラーのためクラスタ重心座標を維持しました');
+        }
       }
 
       // Haversine distance in meters
@@ -1673,16 +1842,33 @@
         const rec = computeRecommendedSpeed(tgtSig, remDist);
         const nowBand = getTimeBand(new Date());
 
-        document.getElementById('segIndexBadge').textContent = `S${targetIdx}/${totalSegs}`;
-        document.getElementById('segTitle').textContent = `${prevSig.name} → ${tgtSig.name}`;
+        const idxBadge = document.getElementById('segIndexBadge');
+        if (navFinished) {
+          idxBadge.textContent = 'FIN';
+          idxBadge.className = 'px-1.5 py-0.5 rounded bg-cyan-500/25 text-cyan-300 border border-cyan-400/60 text-[11px] font-bold mono-num shrink-0';
+          document.getElementById('segTitle').textContent = '案内終了（最終信号通過）';
+          document.getElementById('recSourceBadge').textContent = '完了';
+          document.getElementById('readoutDist').textContent = '--';
+          document.getElementById('distProgressBar').style.width = '100%';
+          document.getElementById('readoutRecSpeed').textContent = '--';
+        } else if (navOffRoute) {
+          idxBadge.textContent = 'OFF';
+          idxBadge.className = 'px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-300 border border-amber-400/60 text-[11px] font-bold mono-num shrink-0';
+          document.getElementById('segTitle').textContent = 'ルート離脱中（案内一時停止）';
+          document.getElementById('recSourceBadge').textContent = '離脱';
+          document.getElementById('readoutDist').textContent = remDist;
+          document.getElementById('readoutRecSpeed').textContent = '--';
+        } else {
+          idxBadge.className = 'px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-400/40 text-[11px] font-bold mono-num shrink-0';
+          idxBadge.textContent = `S${targetIdx}/${totalSegs}`;
+          document.getElementById('segTitle').textContent = `${prevSig.name} → ${tgtSig.name}`;
+          document.getElementById('recSourceBadge').textContent = rec.source;
+          document.getElementById('readoutDist').textContent = remDist;
+          const pct = Math.max(0, Math.min(100, Math.round((1 - remDist / segDist) * 100)));
+          document.getElementById('distProgressBar').style.width = `${pct}%`;
+          document.getElementById('readoutRecSpeed').textContent = `${rec.min}-${rec.max}`;
+        }
         document.getElementById('timeBandBadge').textContent = getTimeBandLabel(nowBand);
-        document.getElementById('recSourceBadge').textContent = rec.source;
-
-        document.getElementById('readoutDist').textContent = remDist;
-        const pct = Math.max(0, Math.min(100, Math.round((1 - remDist / segDist) * 100)));
-        document.getElementById('distProgressBar').style.width = `${pct}%`;
-
-        document.getElementById('readoutRecSpeed').textContent = `${rec.min}-${rec.max}`;
         document.getElementById('readoutCurSpeed').textContent = Math.round(currentSpeedKmh);
         const loggerSpd = document.getElementById('loggerCurSpeed');
         if (loggerSpd) loggerSpd.textContent = Math.round(currentSpeedKmh);
@@ -1726,7 +1912,23 @@
           needleBot.style.borderBottomColor = hex;
         };
 
-        if (rec.isWait) {
+        if (navFinished) {
+          gaugeDelta.textContent = '● 案内終了・走行計測中';
+          gaugeDelta.className = 'font-bold text-cyan-300';
+          setNeedleColor('#22d3ee');
+          gaugeCard.style.borderColor = '#22d3ee';
+          gaugeCard.style.boxShadow = '0 0 12px rgba(34, 211, 238, 0.3)';
+          adviceEl.textContent = '● 案内終了（車速・位置更新中）';
+          adviceEl.className = 'text-[11px] font-bold mt-1 text-cyan-400 truncate';
+        } else if (navOffRoute) {
+          gaugeDelta.textContent = '⚠ ルート離脱・一時停止';
+          gaugeDelta.className = 'font-bold text-amber-300';
+          setNeedleColor('#f59e0b');
+          gaugeCard.style.borderColor = '#f59e0b';
+          gaugeCard.style.boxShadow = '0 0 12px rgba(245, 158, 11, 0.35)';
+          adviceEl.textContent = '⚠ ルート復帰で案内再開';
+          adviceEl.className = 'text-[11px] font-bold mt-1 text-amber-400 truncate';
+        } else if (rec.isWait) {
           gaugeDelta.textContent = '■ 赤待ち予測・減速';
           gaugeDelta.className = 'font-bold text-orange-400';
           setNeedleColor('#f97316');
@@ -1929,7 +2131,8 @@
             evEl.textContent = '記録イベント: 0件';
           } else {
             const last = evs[evs.length - 1];
-            const jp = last.status === 'green' ? '青' : (last.status === 'amber' ? '黄' : '赤');
+            const jpMap = { green: '青', seen_green: '青', amber: '黄', seen_amber: '黄', red: '赤', seen_red: '赤', turned_green: '青変化' };
+            const jp = jpMap[last.status] || last.status;
             evEl.textContent = `記録イベント: ${evs.length}件（最新: ${jp} @ ${last.cumDistM}m）`;
           }
         }
@@ -2053,6 +2256,8 @@
         document.getElementById('editRouteName').value = route.name;
         document.getElementById('editRouteMaxSpeed').value = Math.min(120, Math.max(1, Number(route.maxSpeedKmh) || 80));
         document.getElementById('chkAutoAdvance').checked = !!state.settings.autoAdvance;
+        const ixSum = document.getElementById('unifiedIxSummary');
+        if (ixSum) ixSum.textContent = `統合: ${(state.unifiedIntersections || []).length}箇所`;
         document.getElementById('inputGpsRadius').value = state.settings.gpsRadiusM || 35;
 
         const listEl = document.getElementById('editSignalList');
@@ -2300,13 +2505,47 @@
       function advanceSegment(delta) {
         const route = getActiveRoute();
         if (!route || route.signals.length < 2) return;
+        if (navFinished && delta > 0) {
+          navFinished = false;
+          navOffRoute = false;
+          targetIdx = 1;
+          simSegProgress = 0;
+          segmentStartTime = Date.now();
+          updateVehicleFromSimProgress();
+          renderAll();
+          return;
+        }
+        if (navFinished && delta < 0) {
+          navFinished = false;
+          navOffRoute = false;
+          targetIdx = route.signals.length - 1;
+          simSegProgress = 0;
+          segmentStartTime = Date.now();
+          updateVehicleFromSimProgress();
+          renderAll();
+          return;
+        }
+
         let next = targetIdx + delta;
         if (next >= route.signals.length) {
-          next = 1;
-          showToast('ルート終点に到達しました。先頭区間へ戻ります');
+          navFinished = true;
+          navOffRoute = false;
+          if (simRunning) {
+            simRunning = false;
+            clearInterval(simIntervalId);
+            simIntervalId = null;
+          }
+          simSegProgress = 1.0;
+          showToast('最終信号を通過しました。案内を終了します');
+          if (state.settings.voiceEnabled) {
+            speakJapanese('最終信号を通過しました。案内を終了します');
+          }
+          renderAll();
+          return;
         } else if (next < 1) {
           next = 1;
         }
+        navFinished = false;
         targetIdx = next;
         simSegProgress = 0;
         segmentStartTime = Date.now();
@@ -2379,13 +2618,47 @@
                 vehicleHeading = pos.coords.heading;
               }
               currentSpeedKmh = updateFilteredGpsSpeed(pos);
-              // Auto-advance check
               const route = getActiveRoute();
-              const tgtSig = route && route.signals[targetIdx];
-              if (state.settings.autoAdvance && tgtSig) {
-                const d = haversineM(vehiclePos.lat, vehiclePos.lng, tgtSig.lat, tgtSig.lng);
-                if (d <= (state.settings.gpsRadiusM || 35)) {
-                  advanceSegment(1);
+              if (route && !navFinished && route.signals.length >= 2) {
+                const polyPts = (route.trackPoints && route.trackPoints.length >= 2) ? route.trackPoints : route.signals;
+                const dRoute = distanceToPolylineM(vehiclePos.lat, vehiclePos.lng, polyPts);
+                if (!navOffRoute && dRoute > 85) {
+                  navOffRoute = true;
+                  showToast(`ルート離脱 (${Math.round(dRoute)}m) — 案内を一時停止しました`);
+                  if (state.settings.voiceEnabled) {
+                    speakJapanese('ルートから離脱しました。案内を一時停止します');
+                  }
+                } else if (navOffRoute && dRoute <= 40) {
+                  navOffRoute = false;
+                  let bestFwdIdx = -1;
+                  let bestFwdD = Infinity;
+                  let bestAnyIdx = 1;
+                  let bestAnyD = Infinity;
+                  for (let i = 1; i < route.signals.length; i++) {
+                    const s = route.signals[i];
+                    const sd = haversineM(vehiclePos.lat, vehiclePos.lng, s.lat, s.lng);
+                    if (sd < bestAnyD) { bestAnyD = sd; bestAnyIdx = i; }
+                    const brg = calcBearing(vehiclePos.lat, vehiclePos.lng, s.lat, s.lng);
+                    const diff = Math.abs(((brg - vehicleHeading + 540) % 360) - 180);
+                    if (diff <= 90 && sd < bestFwdD) {
+                      bestFwdD = sd;
+                      bestFwdIdx = i;
+                    }
+                  }
+                  targetIdx = bestFwdIdx !== -1 ? bestFwdIdx : bestAnyIdx;
+                  simSegProgress = 0;
+                  showToast('ルートに復帰しました。案内を再開します');
+                  if (state.settings.voiceEnabled) {
+                    speakJapanese('ルートに復帰しました。案内を再開します');
+                  }
+                }
+
+                const tgtSig = route.signals[targetIdx];
+                if (!navOffRoute && state.settings.autoAdvance && tgtSig) {
+                  const d = haversineM(vehiclePos.lat, vehiclePos.lng, tgtSig.lat, tgtSig.lng);
+                  if (d <= (state.settings.gpsRadiusM || 35)) {
+                    advanceSegment(1);
+                  }
                 }
               }
               updateVehicleMarker();
@@ -2459,6 +2732,8 @@
 
         document.getElementById('routeSelect').addEventListener('change', e => {
           state.activeRouteId = e.target.value;
+          navFinished = false;
+          navOffRoute = false;
           targetIdx = 1;
           simSegProgress = 0;
           saveState();
@@ -2577,6 +2852,8 @@
         // Drive Mode Controls
         document.getElementById('btnSimPlay').addEventListener('click', toggleSimulator);
         document.getElementById('btnSimReset').addEventListener('click', () => {
+          navFinished = false;
+          navOffRoute = false;
           targetIdx = 1;
           simSegProgress = 0;
           updateVehicleFromSimProgress();
@@ -2886,6 +3163,12 @@
         document.getElementById('btnLoadDemoRoute').addEventListener('click', loadDemoRoute);
         document.getElementById('btnSimLoadDemo').addEventListener('click', loadDemoRoute);
 
+        document.getElementById('btnRebuildIntersections').addEventListener('click', () => {
+          const clusters = rebuildUnifiedIntersections();
+          showToast(`近接信号を統合しました（${clusters.length}箇所）`);
+        });
+        document.getElementById('btnExtractOsmIntersections').addEventListener('click', extractOsmIntersections);
+
         document.getElementById('btnAddRoute').addEventListener('click', () => {
           openModal({
             title: '新規通勤ルート作成',
@@ -3193,6 +3476,22 @@
             });
           }
 
+          if (Array.isArray(revTrackPoints) && revTrackPoints.length > 0) {
+            const sigCumDists = revTrackPoints.filter(p => p.isSignal).map(p => p.cumDistM);
+            if (sigCumDists.length === revSignals.length) {
+              for (let k = 0; k < revSignals.length; k++) {
+                revSignals[k].distFromPrevM = k === 0 ? 0 : Math.max(5, Math.round(sigCumDists[k] - sigCumDists[k - 1]));
+              }
+            }
+          } else {
+            for (let k = 0; k < revSignals.length; k++) {
+              if (k === 0) revSignals[k].distFromPrevM = 0;
+              else if (!revSignals[k].distFromPrevM) {
+                revSignals[k].distFromPrevM = haversineM(revSignals[k - 1].lat, revSignals[k - 1].lng, revSignals[k].lat, revSignals[k].lng);
+              }
+            }
+          }
+
           const baseName = r.name.replace(/（往路）|（復路）|（コピー）/g, '');
           const newRoute = {
             id: 'route_' + ts,
@@ -3429,7 +3728,19 @@
           saveState();
           updateVehicleFromSimProgress();
           renderAll();
-          showToast(`GPSログから「${routeName}」を生成しました`);
+          const gpsNote = state.settings.gpsEnabled ? 'GPS: ON' : 'GPS: OFF（走行画面上部からONにできます）';
+          openModal({
+            title: '実走ルートを作成しました',
+            body: `「${routeName}」（信号${newSignals.length}件）を保存しました。そのまま「走行」タブへ移動しますか？
+(${gpsNote})`,
+            confirmText: '走行タブへ移動',
+            onConfirm: () => {
+              currentMode = 'drive';
+              navFinished = false;
+              navOffRoute = false;
+              renderAll();
+            }
+          });
         }
 
         let masterHoldTimer = null;
